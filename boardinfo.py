@@ -22,11 +22,15 @@ OTA_SUBTYPES = range(0x10, 0x20)  # ota_0 .. ota_15
 
 # (label, firmware id in catalog.json or None, regex over the start of the app image)
 FINGERPRINTS = [
+    # CircuitPython is built from MicroPython and contains its name too, so it's checked first
+    ("CircuitPython", "circuitpython", re.compile(rb"CircuitPython (\d+\.\d+\.\d+)")),
     ("MicroPython", "micropython", re.compile(rb"MicroPython (v\d+\.\d+(?:\.\d+)?)")),
     ("Tasmota", "tasmota", re.compile(rb"Tasmota")),
-    ("ESPHome", None, re.compile(rb"ESPHome")),
-    ("WLED", None, re.compile(rb"WLED")),
-    ("ESP-AT", None, re.compile(rb"AT version:")),
+    ("ESPHome", "esphome", re.compile(rb"ESPHome")),
+    ("WLED", "wled", re.compile(rb"WLED")),
+    ("OpenMQTTGateway", "openmqttgateway", re.compile(rb"OpenMQTTGateway")),
+    ("Espruino", "espruino", re.compile(rb"Espruino")),
+    ("ESP-AT", "esp-at", re.compile(rb"AT version:(\d+(?:\.\d+){2,3})?")),
     ("an Arduino sketch", None, re.compile(rb"loopTask")),
 ]
 
@@ -84,7 +88,7 @@ def identify_firmware(app_head: bytes) -> dict:
     for name, fw_id, rx in FINGERPRINTS:
         m = rx.search(app_head)
         if m:
-            version = m.group(1).decode() if m.groups() else ""
+            version = (m.group(1) or b"").decode() if m.groups() else ""
             return {"name": name, "id": fw_id, "version": version,
                     "label": f"{name} {version}".strip(), "empty": False}
     # fall back to the app descriptor's project name, if the build filled it in

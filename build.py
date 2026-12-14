@@ -34,6 +34,8 @@ def main():
            "--name", NAME,
            "--collect-all", "esptool", "--collect-all", "mpremote",
            "--hidden-import", "serial.tools.list_ports",
+           "--hidden-import", "projects", "--hidden-import", "ota", "--hidden-import", "improv",
+           "--hidden-import", "firmware_sources", "--hidden-import", "usbdrivers", "--hidden-import", "flashview", "--hidden-import", "espnowkeys",
            "--add-data", f"ui{sep}ui", "--add-data", f"catalog.json{sep}.", "--add-data", f"examples{sep}examples"]
     if SYSTEM == "Windows":
         cmd += ["--icon", "ui/app.ico"]

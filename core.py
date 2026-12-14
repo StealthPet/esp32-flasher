@@ -18,6 +18,7 @@ import sys
 import tarfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -26,12 +27,15 @@ import serial
 import serial.tools.list_ports
 
 import boardinfo
+import firmware_sources
+import usbdrivers
 import importer
 
 # --------------------------------------------------------------------------- paths
 
 FROZEN = getattr(sys, "frozen", False)
 IS_MAC = sys.platform == "darwin"
+IS_WIN = os.name == "nt"
 IS_LINUX = sys.platform.startswith("linux")
 
 
@@ -136,6 +140,16 @@ def _c(name: str) -> str:
     return name if ESPTOOL_V5 else name.replace("-", "_")
 
 
+def open_path(path) -> None:
+    """Show a folder in Explorer / Finder / the file manager."""
+    if os.name == "nt":
+        os.startfile(path)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(path)])
+
+
 def esptool_cmd(args: list[str]) -> list[str]:
     if FROZEN:  # the exe re-launches itself in esptool mode (see app.py)
         return [sys.executable, "--run-esptool", *args]
@@ -164,10 +178,11 @@ _NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
 
 
 def run_process(cmd: list[str], on_line, cancel: threading.Event | None = None, cwd=None,
-                timeout: float | None = None) -> int:
+                timeout: float | None = None, env_extra: dict | None = None) -> int:
     """Run a process, calling on_line(text) for every line (\\r or \\n terminated).
     With a timeout the process is killed after that many seconds (returns a non-zero code)."""
-    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", NO_COLOR="1", TERM="dumb")
+    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", NO_COLOR="1", TERM="dumb", **(env_extra or {}))
+    env = {k: v for k, v in env.items() if v is not None}  # None in env_extra removes a variable
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
         cwd=cwd, env=env, creationflags=_NO_WINDOW,
@@ -422,7 +437,7 @@ class Catalog:
         """Packages live in library/firmware/ and library/sketches/ (older loose ones at the top)."""
         out = []
         for entry in sorted(root.iterdir()):
-            if entry.name in (importer.FIRMWARE_DIR, importer.SKETCH_DIR, importer.MICROPYTHON_DIR) and entry.is_dir():
+            if entry.name in importer.LIBRARY_DIRS and entry.is_dir():
                 out += sorted(entry.iterdir())
             elif entry.name != importer.ARDUINO_LIB_DIR:
                 out.append(entry)
@@ -472,7 +487,11 @@ class Catalog:
                 return None
         inos = list(path.rglob("*.ino"))
         bins = list(path.glob("*.bin"))
-        if meta.get("type") == "arduino" or (not meta and inos):
+        if meta.get("type") in ("esphome", "platformio", "circuitpython", "espruino", "lua"):
+            kind = meta["type"]
+        elif not meta and (path / "platformio.ini").exists():
+            kind = "platformio"
+        elif meta.get("type") == "arduino" or (not meta and inos):
             kind = "sketch"
         elif meta.get("type") == "micropython" or (not meta and any(path.glob("*.py"))):
             kind = "micropython"
@@ -489,44 +508,117 @@ class Catalog:
 
     # -- cached downloads ----------------------------------------------------
     @staticmethod
-    def cached_file(fw_id: str, chip: str) -> Path | None:
+    def cached_parts(fw_id: str, chip: str) -> list[tuple[int, Path]] | None:
+        """What's already downloaded for this firmware + chip, or None."""
         d = DOWNLOAD_DIR / fw_id / chip
-        if not d.exists():
+        meta = d / "parts.json"
+        if meta.exists():
+            try:
+                parts = [(int(p["offset"]), d / p["file"]) for p in json.loads(meta.read_text("utf-8"))["parts"]]
+                if parts and all(f.exists() for _, f in parts):
+                    return parts
+            except (ValueError, KeyError, OSError):
+                pass
             return None
-        bins = sorted(d.glob("*.bin"), key=lambda p: p.stat().st_mtime, reverse=True)
-        return bins[0] if bins else None
+        # single-file downloads from older versions of the app
+        bins = sorted(d.glob("*.bin"), key=lambda p: p.stat().st_mtime, reverse=True) if d.exists() else []
+        if not bins:
+            return None
+        b = (Catalog._catalog_build(fw_id, chip) or {})
+        if "url" in b or "page" in b:
+            return [(int(b.get("offset", "0x0"), 16), bins[0])]
+        return None
+
+    @staticmethod
+    def _catalog_build(fw_id: str, chip: str) -> dict | None:
+        try:
+            cat = json.loads((RES_DIR / "catalog.json").read_text("utf-8"))
+            return next((f["builds"].get(chip) for f in cat["firmware"] if f["id"] == fw_id), None)
+        except (OSError, ValueError, KeyError):
+            return None
+
+    @staticmethod
+    def cached_file(fw_id: str, chip: str) -> Path | None:
+        parts = Catalog.cached_parts(fw_id, chip)
+        return parts[-1][1] if parts else None
+
+    ESPNOW_KINDS = ("micropython", "circuitpython", "espruino", "lua", "sketch", "platformio")
+    _espnow_cache: dict = {}
+
+    def espnow_info(self, pkg_id: str) -> dict | None:
+        """Raw ESP-NOW settings (with key bytes) of one library project, or None."""
+        import espnowkeys
+        pkg = self.packages.get(pkg_id)
+        if not pkg or pkg["kind"] not in self.ESPNOW_KINDS or not Path(pkg["dir"]).is_dir():
+            return None
+        folder = Path(pkg["dir"])
+        try:
+            stamp = tuple(sorted((str(f), f.stat().st_mtime_ns, f.stat().st_size)
+                                 for f in espnowkeys._source_files(folder)))
+        except OSError:
+            return None
+        hit = self._espnow_cache.get(pkg_id)
+        if hit and hit[0] == stamp:
+            return hit[1]
+        try:
+            info = espnowkeys.scan(folder)
+        except Exception:
+            info = None
+        self._espnow_cache[pkg_id] = (stamp, info)
+        return info
+
+    def espnow_summaries(self) -> dict[str, dict]:
+        """{"pkg:<id>": what the UI shows about its ESP-NOW link, including which projects it pairs with}"""
+        import espnowkeys
+        infos = {pid: self.espnow_info(pid) for pid in self.packages}
+        infos = {k: v for k, v in infos.items() if v}
+        name = lambda pid: self.packages[pid]["meta"].get("name", pid)
+        out = {}
+        for pid, rel in espnowkeys.partners(infos).items():
+            s = espnowkeys.summary(infos[pid])
+            s["paired"] = [{"id": "pkg:" + b, "name": name(b)} for b in rel["paired"]]
+            s["near"] = [{"id": "pkg:" + n["id"], "name": name(n["id"]), "differs": n["differs"]} for n in rel["near"]]
+            s["editable"] = bool(self.packages[pid]["user"]) and bool(infos[pid]["pmk"] or infos[pid]["lmk"])
+            out["pkg:" + pid] = s
+        return out
 
     def items(self) -> list[dict]:
         out = []
         for fw in self.firmware.values():
             chips = list(fw.get("builds", {}).keys())
             out.append({
-                "id": "fw:" + fw["id"], "source": "firmware", "name": fw["name"],
+                "id": "fw:" + fw["id"], "source": "firmware", "kind": "firmware", "name": fw["name"],
                 "icon": fw.get("icon", "📦"), "category": fw.get("category", "Firmware"),
                 "tagline": fw.get("tagline", ""), "description": fw.get("description", ""),
                 "homepage": fw.get("homepage", ""), "chips": chips,
                 "cached": [c for c in chips if self.cached_file(fw["id"], c)],
                 "erase": bool(fw.get("erase", False)), "options": [], "libraries": [],
             })
-        mp_chips = list(self.firmware.get("micropython", {}).get("builds", {}).keys())
+        fw_chips = lambda fid: list(self.firmware.get(fid, {}).get("builds", {}).keys())
+        script_chips = {"micropython": fw_chips("micropython"), "circuitpython": fw_chips("circuitpython"),
+                        "espruino": fw_chips("espruino"), "lua": ["esp8266", "esp32"]}
+        script_icon = {"micropython": "🐍", "circuitpython": "🟣", "espruino": "🟨", "lua": "🌙"}
         for pkg in self.packages.values():
             m = pkg["meta"]
-            if pkg["kind"] == "micropython":
+            if pkg["kind"] in script_chips:
                 out.append({
-                    "id": "pkg:" + pkg["id"], "source": "python", "name": m.get("name"),
-                    "icon": m.get("icon", "🐍"), "category": m.get("category", "MicroPython"),
+                    "id": "pkg:" + pkg["id"], "source": "python", "kind": pkg["kind"], "name": m.get("name"),
+                    "icon": m.get("icon", script_icon[pkg["kind"]]), "category": m.get("category", "MicroPython"),
                     "tagline": m.get("tagline", ""), "description": m.get("description", ""),
-                    "homepage": m.get("homepage", ""), "chips": m.get("chips") or mp_chips, "cached": [],
+                    "homepage": m.get("homepage", ""), "chips": m.get("chips") or script_chips[pkg["kind"]], "cached": [],
                     "erase": False, "options": m.get("options", []), "libraries": [],
                     "removable": pkg["user"],
                 })
                 continue
             if pkg["kind"] == "sketch":
                 chips = m.get("chips") or [c for c in ARDUINO_FQBN if c not in ("esp32c5", "esp32p4")]
+            elif pkg["kind"] in ("esphome", "platformio"):
+                chips = m.get("chips") or list(CHIP_LABELS)
             else:
                 chips = m.get("chips") or (list(m["builds"].keys()) if m.get("builds") else [])
             out.append({
-                "id": "pkg:" + pkg["id"], "source": "sketch" if pkg["kind"] == "sketch" else "custom",
+                "id": "pkg:" + pkg["id"], "kind": pkg["kind"],
+                "source": "sketch" if pkg["kind"] in ("sketch", "esphome", "platformio") else "custom",
                 "name": m.get("name"), "icon": m.get("icon", "🧪" if pkg["kind"] == "sketch" else "💾"),
                 "category": m.get("category", "Arduino Sketch" if pkg["kind"] == "sketch" else "My Firmware"),
                 "tagline": m.get("tagline", ""), "description": m.get("description", ""),
@@ -534,6 +626,10 @@ class Catalog:
                 "erase": bool(m.get("erase", False)), "options": m.get("options", []),
                 "libraries": m.get("libraries", []), "removable": pkg["user"],
             })
+        links = self.espnow_summaries()
+        for it in out:
+            if it["id"] in links:
+                it["espnow"] = links[it["id"]]
         return out
 
 
@@ -813,6 +909,7 @@ class Controller:
         self.arduino = ArduinoCli(self.log, lambda text, pct: self.stage("download", text, pct))
         self.monitor = SerialMonitor(self.events)
         self.ports: list[dict] = []
+        self.driver_issues: list[dict] = []  # Windows: ESP USB chips plugged in with no working driver
         self.devices: dict[str, dict] = {}   # port -> identified device info
         self._job_lock = threading.Lock()
         self._upload_lock = threading.Lock()
@@ -887,6 +984,17 @@ class Controller:
                 ports = self.ports
             old = {p["device"] for p in self.ports}
             new = {p["device"] for p in ports}
+            try:
+                issues = usbdrivers.problems()
+            except Exception:
+                issues = self.driver_issues
+            if issues != self.driver_issues:
+                if issues and not self.driver_issues:
+                    i = issues[0]
+                    self.log(f"⚠ {i['name']} is plugged in, but Windows has no working driver for it ({i['reason']}), "
+                             f"so no COM port appears. {i['how']} Then unplug the board and plug it back in.", "warn")
+                self.driver_issues = issues
+                self.events.emit("ports", ports=ports, devices=self.devices, appeared=[], driver_issues=issues)
             if ports != self.ports:
                 self.ports = ports
                 for gone in old - new:
@@ -894,7 +1002,7 @@ class Controller:
                     self._identify_failed.discard(gone)
                 appeared = [p for p in ports if p["device"] in new - old and p["likely"]]
                 self.events.emit("ports", ports=ports, devices=self.devices,
-                                 appeared=[p["device"] for p in appeared])
+                                 appeared=[p["device"] for p in appeared], driver_issues=self.driver_issues)
                 if appeared and self.settings.get("auto_identify") and not self.busy and not self.monitor.running:
                     time.sleep(0.8)  # let the driver settle
                     self.identify(appeared[0]["device"])
@@ -925,8 +1033,13 @@ class Controller:
             lines.append(l)
             if not quiet:
                 self.log(l, "dim")
-        rc = run_process(esptool_cmd(["--port", port, "--after", _c("hard-reset"), _c("flash-id")]),
-                         on_line, self._cancel)
+        cmd = esptool_cmd(["--port", port, "--after", _c("hard-reset"), _c("flash-id")])
+        rc = run_process(cmd, on_line, self._cancel)
+        if rc != 0:
+            # A port that was just closed (or briefly opened by other software) can be busy for a moment: try once more
+            time.sleep(1.5)
+            lines.clear()
+            rc = run_process(cmd, on_line, self._cancel)
         out = "\n".join(lines)
         if rc != 0:
             self.events.emit("device", port=port, state="failed")
@@ -1035,6 +1148,34 @@ class Controller:
             return {"ok": False, "error": "No board connected."}
         return self._start_job("Upload", self._upload, item_id, port, opts or {})
 
+    def upload_many(self, item_id: str, ports: list[str], opts: dict) -> dict:
+        """Flash the same thing to several boards, one after another."""
+        ports = [p for p in dict.fromkeys(ports or []) if p]
+        if len(ports) < 2:
+            return self.upload(item_id, ports[0] if ports else "", opts)
+
+        def job():
+            ok, failed = [], []
+            for i, port in enumerate(ports, 1):
+                self.log(f"━━━ Board {i} of {len(ports)}: {port} ━━━", "accent")
+                try:
+                    self._upload(item_id, port, dict(opts or {}, monitor=False, improv=False))
+                    ok.append(port)
+                except JobCancelled:
+                    raise
+                except JobError as e:
+                    failed.append(port)
+                    self.log(f"✖ {port}: {e}" + (f" ({e.hint})" if e.hint else ""), "err")
+                except Exception as e:
+                    failed.append(port)
+                    self.log(f"✖ {port}: {e}", "err")
+            self.log(f"Flashed {len(ok)} of {len(ports)} boards" + (f"; failed: {', '.join(failed)}" if failed else ""),
+                     "success" if not failed else "warn")
+            if not ok:
+                raise JobError("None of the boards could be flashed.", "See the log for each board.")
+            return f"Flashed {len(ok)} of {len(ports)} boards" + (f" ({len(failed)} failed)" if failed else "")
+        return self._start_job("Upload", job)
+
     def _upload(self, item_id: str, port: str, opts: dict):
         if self.monitor.running:
             self.monitor.stop()
@@ -1045,6 +1186,7 @@ class Controller:
             self._identify(port, quiet=True, probe=False)
             dev = self.devices[port]
         chip = dev["chip"]
+        self._espnow_note(item_id)
         sec = dev.get("security") or {}
         if sec.get("flash_encryption"):
             raise JobError("This board has flash encryption turned on.",
@@ -1059,7 +1201,7 @@ class Controller:
         if source == "fw":
             fw = self.catalog.firmware[key]
             erase = opts.get("erase", fw.get("erase", False))
-            files = [self._fetch_firmware(fw, chip)]
+            files = self._fetch_firmware(fw, chip)
             label = fw["name"]
         else:
             pkg = self.catalog.packages[key]
@@ -1068,19 +1210,31 @@ class Controller:
             label = meta.get("name", key)
             if pkg["kind"] == "micropython":
                 return self._upload_python(pkg, port, dev, opts)
+            if pkg["kind"] in ("circuitpython", "espruino", "lua"):
+                import projects
+                return getattr(projects, f"upload_{pkg['kind']}")(self, pkg, port, dev, opts)
             if pkg["kind"] == "sketch":
                 files = self._compile_sketch(pkg, chip, opts.get("options", {}), dev)
+            elif pkg["kind"] == "esphome":
+                import projects
+                files = projects.build_esphome(self, pkg, chip, opts.get("options", {}))
+            elif pkg["kind"] == "platformio":
+                import projects
+                files = projects.build_platformio(self, pkg, chip, opts.get("options", {}))
             else:
                 files = self._custom_files(pkg, chip)
 
-        self._flash(port, chip, files, int(opts.get("baud") or self.settings.get("baud", 460800)), bool(erase))
+        verified = self._flash(port, chip, files, int(opts.get("baud") or self.settings.get("baud", 460800)),
+                               bool(erase), flash_size=fw.get("flash_size") if source == "fw" else None)
         self.log(f"✔ {label} flashed to {dev['chip_label']}!", "success")
         self._set_current(port, {"name": label, "id": key if source == "fw" else None, "version": "",
                                  "label": label, "empty": False})
-        if self.settings.get("auto_monitor", True):
+        if self.settings.get("auto_monitor", True) and opts.get("monitor", True):
             time.sleep(0.6)
             self.monitor.start(port, int(self.settings.get("monitor_baud", 115200)))
-        return f"{label} is on your {dev['chip_label']}"
+        if opts.get("improv", True) and (fw.get("improv") if source == "fw" else pkg["meta"].get("improv")):
+            self.events.emit("improv_offer", port=port, name=label)
+        return f"{label} is on your {dev['chip_label']}" + (" · verified ✓" if verified else "")
 
     # MicroPython projects ---------------------------------------------------------
     def _mp_ping(self, port: str, attempts: int = 2) -> bool:
@@ -1152,7 +1306,7 @@ class Controller:
                 raise JobError("This board isn't running MicroPython.", "Flash MicroPython first, then try again.")
             self._check_chip(list(mp.get("builds", {})), chip, "MicroPython")
             self.log(f"MicroPython isn't on this {dev['chip_label']} yet, so it's being installed first.", "accent")
-            fw_files = [self._fetch_firmware(mp, chip)]
+            fw_files = self._fetch_firmware(mp, chip)
             self._flash(port, chip, fw_files, int(opts.get("baud") or self.settings.get("baud", 460800)), True)
             self._set_current(port, {"name": "MicroPython", "id": "micropython", "version": "",
                                      "label": "MicroPython", "empty": False})
@@ -1194,49 +1348,70 @@ class Controller:
                            f"Supported chips: {supported}.")
 
     # firmware from the catalog ---------------------------------------------------
-    def _fetch_firmware(self, fw: dict, chip: str, force=False) -> tuple[int, Path]:
+    def _fetch_firmware(self, fw: dict, chip: str, force=False) -> list[tuple[int, Path]]:
+        """Download (or reuse) every file a firmware needs for this chip -> [(offset, path)]."""
         builds = fw.get("builds", {})
         self._check_chip(list(builds.keys()), chip, fw["name"])
         b = builds[chip]
-        offset = int(b.get("offset", "0x0"), 16)
-        cached = Catalog.cached_file(fw["id"], chip)
-        fixed_url = "url" in b
-        # Fixed "latest" URLs are refreshed weekly; scraped URLs carry a version in the filename.
-        if cached and not force and fixed_url and time.time() - cached.stat().st_mtime < 7 * 86400:
-            self.log(f"Using cached {cached.name}")
-            return offset, cached
+        folder = DOWNLOAD_DIR / fw["id"] / chip
+        cached = Catalog.cached_parts(fw["id"], chip)
+        fixed = "url" in b and not b.get("zip_member")
+        # Fixed "latest" URLs are refreshed weekly; everything else is checked for a newer version.
+        if cached and not force and fixed and time.time() - cached[0][1].stat().st_mtime < 7 * 86400:
+            self.log(f"Using cached {', '.join(p.name for _, p in cached)}")
+            return cached
         self.stage("download", f"Finding latest {fw['name']}...", 0)
         try:
-            if fixed_url:
-                url = b["url"]
-            else:
-                html = http_get_text(b["page"])
-                found = re.findall(b["pattern"], html)
-                if not found:
-                    raise JobError(f"Couldn't find a {fw['name']} build on {b['page']}.")
-                url = b.get("base", "") + found[0]
-            filename = url.rsplit("/", 1)[-1]
-            dest = DOWNLOAD_DIR / fw["id"] / chip / filename
-            if dest.exists() and not fixed_url and not force:
-                self.log(f"Using cached {filename}")
-                return offset, dest
-            self.log(f"Downloading {url}")
+            version, parts = firmware_sources.resolve(b, chip, http_get_text)
+            meta_file = folder / "parts.json"
+            if cached and not force and meta_file.exists():
+                old = json.loads(meta_file.read_text("utf-8"))
+                if version and old.get("version") == version:
+                    self.log(f"Using cached {fw['name']} {version}")
+                    return cached
+                if not version and time.time() - old.get("time", 0) < 7 * 86400:
+                    self.log(f"Using cached {fw['name']} (checked this week)")
+                    return cached
+            if version:
+                self.log(f"Latest {fw['name']}: {version}")
+            tmp = folder / ".incoming"
+            shutil.rmtree(tmp, ignore_errors=True)
+            tmp.mkdir(parents=True, exist_ok=True)
+            names: list[str] = []
+            out: list[dict] = []
+            for i, part in enumerate(parts, 1):
+                name = firmware_sources.file_name(part["url"])
+                if name in names:
+                    name = f"{i}-{name}"
+                names.append(name)
+                dest = tmp / name
+                label = f"{name} ({i}/{len(parts)})" if len(parts) > 1 else name
+                self.log(f"Downloading {part['url']}")
 
-            def prog(done, total):
-                pct = done * 100 / total if total else None
-                self.stage("download", f"Downloading {filename} · {done / 1e6:.1f} MB", pct)
-            http_download(url, dest, prog, self._cancel)
-            for old in dest.parent.glob("*.bin"):  # keep only the newest build
-                if old != dest:
+                def prog(done, total, label=label):
+                    pct = done * 100 / total if total else None
+                    self.stage("download", f"Downloading {label} · {done / 1e6:.1f} MB", pct)
+                http_download(part["url"], dest, prog, self._cancel)
+                if part.get("zip_member"):
+                    self.stage("download", f"Unpacking {name}...", None)
+                    dest = firmware_sources.extract_member(dest, part["zip_member"], tmp)
+                out.append({"offset": part["offset"], "file": dest.name})
+            # swap the new set in, drop the old one
+            for old in folder.glob("*"):
+                if old.is_file():
                     old.unlink(missing_ok=True)
+            for item in out:
+                (tmp / item["file"]).replace(folder / item["file"])
+            shutil.rmtree(tmp, ignore_errors=True)
+            meta_file.write_text(json.dumps({"version": version, "parts": out, "time": time.time()}, indent=1), "utf-8")
             self.events.emit("catalog_changed")
-            return offset, dest
+            return [(p["offset"], folder / p["file"]) for p in out]
         except JobCancelled:
             raise
         except Exception as e:
             if cached:
-                self.log(f"Offline? ({e}) - using cached {cached.name}", "warn")
-                return offset, cached
+                self.log(f"Offline? ({e}) - using cached {', '.join(p.name for _, p in cached)}", "warn")
+                return cached
             if isinstance(e, JobError):
                 raise
             raise JobError(f"Download failed: {e}", "Check your internet connection. Once downloaded, firmware works offline.")
@@ -1339,7 +1514,7 @@ class Controller:
         save_settings(self.settings)
 
         board_opts = []
-        port = self.port_info(dev["port"])
+        port = self.port_info(dev.get("port"))
         if chip in NATIVE_USB_CHIPS and port and port["native_usb"]:
             board_opts.append("CDCOnBoot=cdc")  # Serial over the chip's own USB port
         if m.get("partition"):
@@ -1381,14 +1556,67 @@ class Controller:
             self.events.emit("libraries_changed")
             self.stage("compile", f"Compiling {m['name']} for {CHIP_LABELS[chip]}...", None)
         merged = next(iter(out_dir.glob("*.merged.bin")), None)
-        if merged:
-            return [(0x0, merged)]
         app = next((p for p in out_dir.glob("*.ino.bin")), None)
         boot = next(iter(out_dir.glob("*.bootloader.bin")), None)
         parts = next(iter(out_dir.glob("*.partitions.bin")), None)
-        if not (app and boot and parts):
+        fs = None
+        if (sketch_dir / "data").is_dir() and values.get("upload_fs", True):
+            fs = self._littlefs_image(sketch_dir / "data", parts, work)
+        if merged:
+            files = [(0x0, self._trim_image(merged, limit=fs[0] if fs else None))]
+        elif app and boot and parts:
+            files = [(BOOTLOADER_OFFSET.get(chip, 0x0), boot), (0x8000, parts), (0x10000, app)]
+        else:
             raise JobError("Compiler output is incomplete (no firmware image found).")
-        return [(BOOTLOADER_OFFSET.get(chip, 0x0), boot), (0x8000, parts), (0x10000, app)]
+        return files + ([fs] if fs else [])
+
+    @staticmethod
+    def _trim_image(path: Path, limit: int | None = None) -> Path:
+        """arduino-cli pads merged images to the whole flash with 0xFF. Writing that padding is slow and would
+        wipe the filesystem partition, so drop it (rounded up to a 4 KB sector), and stop at `limit`."""
+        data = path.read_bytes()
+        end = len(data.rstrip(b"\xff"))
+        end = min(len(data), (end + 0xFFF) & ~0xFFF)
+        if limit is not None:
+            if end > limit:
+                raise JobError("The program overlaps the filesystem partition.", "Choose a bigger app partition scheme.")
+            end = min(end, limit)
+        if end == len(data):
+            return path
+        out = path.with_name(path.name.replace(".merged.bin", ".flash.bin"))
+        out.write_bytes(data[:end])
+        return out
+
+    def _littlefs_image(self, data_dir: Path, partitions_bin: Path | None, work: Path) -> tuple[int, Path]:
+        """Pack a sketch's data/ folder into a LittleFS image for its filesystem partition."""
+        import projects
+        where = projects._fs_offset(partitions_bin) if partitions_bin else None
+        if not where:
+            raise JobError("This sketch has a data/ folder, but its partition scheme has no filesystem partition.",
+                           "Pick a partition scheme with SPIFFS/LittleFS, or untick 'Also upload the data/ folder'.")
+        offset, size = where
+        used = sum(f.stat().st_size for f in data_dir.rglob("*") if f.is_file())
+        if used > size * 0.9:
+            raise JobError(f"The data/ folder ({used // 1024} KB) doesn't fit the {size // 1024} KB filesystem partition.")
+        tool = None
+        for base in (Path(os.environ.get("LOCALAPPDATA", "")) / "Arduino15", Path.home() / ".arduino15",
+                     Path.home() / "Library" / "Arduino15"):
+            found = sorted(base.glob("packages/esp32/tools/mklittlefs/*/mklittlefs*"))
+            if found:
+                tool = found[-1]
+                break
+        if not tool:
+            raise JobError("mklittlefs wasn't found (it comes with the ESP32 Arduino core).",
+                           "Press 'Set up Arduino tools' again, then retry.")
+        out = work / "littlefs.bin"
+        self.stage("compile", f"Packing data/ into a {size // 1024} KB filesystem image...", None)
+        lines: list[str] = []
+        rc = run_process([str(tool), "-c", str(data_dir), "-p", "256", "-b", "4096", "-s", str(size), str(out)],
+                         lines.append, self._cancel)
+        if rc != 0 or not out.exists():
+            raise JobError("Building the filesystem image failed.", "\n".join(lines[-3:]))
+        self.log(f"data/ folder ({used // 1024} KB) packed as LittleFS for {hex(offset)}", "info")
+        return offset, out
 
     def _ensure_toolchain(self):
         if not self.arduino.find():
@@ -1436,6 +1664,151 @@ class Controller:
         return self._start_job(f"Remove {name}", job)
 
     # flashing ----------------------------------------------------------------------
+    # flashing over Wi-Fi (OTA) -------------------------------------------------------
+    def ota_scan(self) -> dict:
+        def job():
+            import ota
+            self.stage("connect", "Looking for boards on your network...", None)
+            devs = ota.discover(3.5, self._cancel)
+            self.events.emit("ota_devices", devices=devs)
+            return f"Found {len(devs)} board{'s' if len(devs) != 1 else ''} on the network"
+        return self._start_job("Wi-Fi flash", job)
+
+    def ota_flash(self, item_id: str, target: dict, opts: dict) -> dict:
+        ip = str((target or {}).get("ip", "")).strip()
+        chip = (target or {}).get("chip")
+        if not re.fullmatch(r"[\w.\-:]+", ip):
+            return {"ok": False, "error": "Enter the board's IP address or name."}
+        if chip not in CHIP_LABELS:
+            return {"ok": False, "error": "Choose which chip the board has."}
+
+        def job():
+            import ota, projects
+            method = target.get("method") or "http"
+            source, _, key = item_id.partition(":")
+            label = (self.catalog.firmware[key]["name"] if source == "fw" else self.catalog.packages[key]["meta"]["name"])
+            self.log(f"━━━ {label} → {ip} over Wi-Fi ━━━", "accent")
+            pkg = self.catalog.packages.get(key) if source == "pkg" else None
+            if pkg and pkg["kind"] == "esphome" and method == "esphome":
+                return projects.esphome_ota(self, pkg, chip, opts.get("options", {}), ip)
+            if pkg and pkg["kind"] in ("micropython", "circuitpython", "espruino", "lua"):
+                raise JobError("Scripts are copied over USB, not Wi-Fi.", "Plug the board in to update its scripts.")
+            files = self._files_for(item_id, chip, opts, {"chip": chip, "port": None})[0]
+            work = APP_DIR / "cache" / "ota"
+            work.mkdir(parents=True, exist_ok=True)
+            image = ota.app_image(files, chip, work)
+            info = importer.inspect_bin(image)
+            if info.get("chip") and info["chip"] != chip:
+                raise JobError(f"That build is for {CHIP_LABELS.get(info['chip'])}, not {CHIP_LABELS[chip]}.")
+            size = image.stat().st_size
+            self.log(f"Sending {image.name} ({size // 1024} KB) by {'ArduinoOTA' if method == 'espota' else 'web updater'}", "info")
+
+            def prog(done, total):
+                self.stage("flash", f"Sending over Wi-Fi · {done // 1024} / {total // 1024} KB", done * 100 / total)
+            try:
+                if method == "espota":
+                    port = int(target.get("port") or (8266 if chip == "esp8266" else 3232))
+                    ota.espota_upload(ip, port, image, target.get("password", ""), prog, self._cancel)
+                elif method == "esphome":
+                    raise ota.OtaError("Boards running ESPHome are updated from their ESPHome project (upload its .yaml), "
+                                       "or through their web server if it's turned on (choose 'Web updater').")
+                else:
+                    ota.http_upload(ip, image, method, target.get("password", ""), prog, int(target.get("port") or 80))
+            except ota.OtaError as e:
+                raise JobError(f"Over-the-air update failed: {e}",
+                               "Check the board is on the same network, and that this computer's firewall allows the app.")
+            self.log(f"✔ {label} sent to {ip}. The board restarts with it in a few seconds.", "success")
+            return f"{label} is on {target.get('name') or ip}"
+        return self._start_job("Wi-Fi flash", job)
+
+    def _files_for(self, item_id: str, chip: str, opts: dict, dev: dict) -> tuple[list[tuple[int, Path]], str, bool]:
+        """Build or fetch everything flashing item_id needs -> (files, label, erase)."""
+        source, _, key = item_id.partition(":")
+        if source == "fw":
+            fw = self.catalog.firmware[key]
+            return self._fetch_firmware(fw, chip), fw["name"], bool(opts.get("erase", fw.get("erase", False)))
+        pkg = self.catalog.packages[key]
+        m = pkg["meta"]
+        values = opts.get("options", {})
+        if pkg["kind"] == "sketch":
+            files = self._compile_sketch(pkg, chip, values, dev)
+        elif pkg["kind"] in ("esphome", "platformio"):
+            import projects
+            files = getattr(projects, f"build_{pkg['kind']}")(self, pkg, chip, values)
+        else:
+            files = self._custom_files(pkg, chip)
+        return files, m.get("name", key), bool(opts.get("erase", m.get("erase", False)))
+
+    # Wi-Fi setup over USB (Improv) ---------------------------------------------------
+    def _improv_session(self, port: str):
+        import improv
+        if self.monitor.running:
+            self.monitor.stop()
+            time.sleep(0.3)
+        self._check_port(port)
+        self.stage("connect", "Asking the board about Wi-Fi setup...", None)
+        try:
+            imp = improv.Improv(port, 115200, self._cancel)
+        except Exception as e:
+            raise JobError(f"Couldn't open {port}: {e}", "Close any other program using the port.")
+        info = imp.hello(20)
+        if not info:
+            imp.close()
+            raise JobError("This firmware doesn't support Wi-Fi setup over USB.",
+                           "Use the board's own setup instead: most firmware opens a Wi-Fi hotspot you can join "
+                           "from your phone (see its description).")
+        what = " ".join(x for x in (info["firmware"], info["version"]) if x) or "The board"
+        self.log(f"{what} supports Wi-Fi setup over USB ({info['state']})", "info")
+        return imp, info
+
+    def wifi_scan(self, port: str) -> dict:
+        def job():
+            import improv
+            imp, info = self._improv_session(port)
+            try:
+                self.stage("connect", "Looking for Wi-Fi networks...", None)
+                try:
+                    nets = imp.scan()
+                except improv.ImprovError:
+                    nets = []  # older firmware can't scan; the name is typed in instead
+            finally:
+                imp.close()
+            self.events.emit("improv", port=port, info=info, networks=nets)
+            self._resume_monitor(port)
+            return f"Found {len(nets)} Wi-Fi network{'s' if len(nets) != 1 else ''}" if nets else "Ready for Wi-Fi details"
+        return self._start_job("Wi-Fi setup", job)
+
+    def wifi_setup(self, port: str, ssid: str, password: str) -> dict:
+        ssid = (ssid or "").strip()
+        if not ssid:
+            return {"ok": False, "error": "Choose or type the Wi-Fi network name."}
+
+        def job():
+            import improv
+            imp, info = self._improv_session(port)
+            try:
+                self.stage("connect", f"Connecting the board to {ssid}...", None)
+                self.log(f"Sending Wi-Fi details for '{ssid}' to the board", "accent")
+                try:
+                    urls = imp.provision(ssid, password or "")
+                except improv.ImprovError as e:
+                    raise JobError(f"Wi-Fi setup failed: {e}.", "Check the password, and that it's a 2.4 GHz network "
+                                                               "(ESP32 boards can't use 5 GHz).")
+            finally:
+                imp.close()
+            self.settings["last_ssid"] = ssid
+            save_settings(self.settings)
+            self.log(f"✓ The board joined '{ssid}'" + (f": {', '.join(urls)}" if urls else ""), "success")
+            self.events.emit("improv", port=port, info=info, connected=True, ssid=ssid, urls=urls)
+            self._resume_monitor(port)
+            return f"Connected to {ssid}" + (f" · {urls[0]}" if urls else "")
+        return self._start_job("Wi-Fi setup", job)
+
+    def _resume_monitor(self, port: str):
+        if self.settings.get("auto_monitor", True):
+            time.sleep(0.3)
+            self.monitor.start(port, int(self.settings.get("monitor_baud", 115200)))
+
     # board tools ------------------------------------------------------------------
     @staticmethod
     def _flash_bytes(text: str) -> int | None:
@@ -1507,6 +1880,133 @@ class Controller:
             return f"Backup saved: {meta['name']}"
         return self._start_job("Backup", job)
 
+    # -- what's on the board -------------------------------------------------------------
+    def board_contents(self, port: str) -> dict:
+        """Partition map, programs, saved settings and filesystems. Read-only."""
+        def job():
+            import flashview
+            dev = self._prepare_read(port)
+            self.log(f"━━━ Reading what's on the {dev['chip_label']} on {port} ━━━", "accent")
+            self.stage("read", "Connecting...", None)
+            try:
+                with flashview.BoardReader(port, int(self.settings.get("baud", 460800)), self._cancel) as r:
+                    info = flashview.scan(r, dev["chip"], self._flash_bytes(dev.get("flash")),
+                                          lambda t: self.stage("read", t, None))
+            except InterruptedError:
+                raise JobCancelled()
+            except Exception as e:
+                raise JobError(f"Couldn't read the board: {e}", "Close other programs using the port, or hold BOOT and try again.")
+            info.update(port=port, chip=dev["chip"], chip_label=dev["chip_label"], flash=dev.get("flash"),
+                        time=time.strftime("%H:%M:%S"))
+            self.events.emit("board_contents", **info)
+            apps = [p for p in info["partitions"] if p["group"] == "app" and not p["app"]["empty"]]
+            settings = sum(len(p.get("settings") or []) for p in info["partitions"])
+            return (f"{len(info['partitions'])} partitions · {len(apps)} program{'s' if len(apps) != 1 else ''}"
+                    f" · {settings} saved setting{'s' if settings != 1 else ''}")
+        return self._start_job("Board contents", job)
+
+    def board_files(self, port: str, region: dict) -> dict:
+        """Read one filesystem region (from the board_contents scan) and list its files."""
+        try:
+            label = str(region["label"])[:40]
+            part = {"offset": int(region["offset"]), "size": int(region["size"]), "subtype": int(region.get("subtype", 0))}
+        except (KeyError, TypeError, ValueError):
+            return {"ok": False, "error": "Read the board again first."}
+        if part["offset"] % 0x1000 or part["size"] % 0x1000 or not 0x1000 <= part["size"] <= 0x4000000:
+            return {"ok": False, "error": "That region doesn't look like a filesystem."}
+
+        def job():
+            import flashview
+            dev = self._prepare_read(port)
+            flash = self._flash_bytes(dev.get("flash"))
+            if flash and part["offset"] + part["size"] > flash:
+                raise JobError("That region is past the end of this board's flash. Read the board again.")
+            with flashview.BoardReader(port, int(self.settings.get("baud", 460800)), self._cancel) as r:
+                fmt = flashview.fs_format(r.read(part["offset"], min(0x2000, part["size"])), part["subtype"])
+                if fmt == "empty":
+                    self.events.emit("board_files", port=port, label=label, format=fmt, files=[], folder="")
+                    return f"{label} is empty"
+                if fmt not in ("littlefs", "spiffs"):
+                    raise JobError(f"{label} uses a {fmt.upper()} filesystem, which the app can't list yet.")
+                self.log(f"Reading the {part['size'] // 1024} KB {fmt} filesystem in {label}...", "accent")
+                t0 = time.time()
+
+                def prog(done, total):
+                    left = (total - done) * (time.time() - t0) / max(done, 1)
+                    self.stage("read", f"Reading files from {label} · {done // 1024} / {total // 1024} KB"
+                               + (f" · about {left:.0f} s left" if done > 65536 else ""), done * 100 / total)
+                try:
+                    data = r.read(part["offset"], part["size"], prog)
+                except InterruptedError:
+                    raise JobCancelled()
+            work = APP_DIR / "cache" / "board-files" / f"{dev['chip']}-{re.sub(r'[^\w.-]+', '_', label)}"
+            shutil.rmtree(work, ignore_errors=True)
+            work.mkdir(parents=True, exist_ok=True)
+            (work / "image.bin").write_bytes(data)
+            try:
+                files = flashview.unpack_fs(work / "image.bin", fmt, part["size"], work / "files")
+            except (OSError, FileNotFoundError) as e:
+                raise JobError(str(e))
+            self.events.emit("board_files", port=port, label=label, format=fmt, files=files,
+                             folder=str(work / "files"))
+            total = sum(f["size"] for f in files)
+            self.log(f"✔ {len(files)} file{'s' if len(files) != 1 else ''} in {label} ({total / 1024:.1f} KB)", "success")
+            return f"{len(files)} file{'s' if len(files) != 1 else ''} in {label}"
+        return self._start_job("Board files", job)
+
+    def open_board_files(self, folder: str) -> dict:
+        root = (APP_DIR / "cache" / "board-files").resolve()
+        path = Path(folder).resolve()
+        if root not in path.parents or not path.is_dir():
+            return {"ok": False, "error": "Those files aren't there any more. Read them again."}
+        open_path(path)
+        return {"ok": True}
+
+    def _prepare_read(self, port: str) -> dict:
+        if not port:
+            raise JobError("No board connected.")
+        if self.monitor.running and self.monitor.port == port:
+            self.monitor.stop()
+        self._check_port(port)
+        dev = self.devices.get(port)
+        if not dev:
+            self._identify(port, quiet=True, probe=False)
+            dev = self.devices[port]
+        return dev
+
+    def run_from_ram(self, port: str, path: str) -> dict:
+        """Load a program into RAM and start it: nothing on the flash changes, and a reset brings the old one back."""
+        def job():
+            img = Path(path)
+            if not img.is_file():
+                raise JobError("That file doesn't exist any more.")
+            chip = importer.ram_only(img)
+            if not chip:
+                raise JobError("That program can't run from RAM.",
+                               "Only programs linked to run from RAM can (built with esptool elf2image from a RAM-linked "
+                               "ELF, like test stubs). Normal firmware has to be flashed.")
+            if self.monitor.running:
+                self.monitor.stop()
+            self._check_port(port)
+            dev = self.devices.get(port)
+            if dev and dev.get("chip") and dev["chip"] != chip:
+                raise JobError(f"That program is for {CHIP_LABELS.get(chip, chip)}, but the board is "
+                               f"{CHIP_LABELS.get(dev['chip'], dev['chip'])}.")
+            self.log(f"━━━ Running {img.name} from RAM on {port} ━━━", "accent")
+            self.stage("flash", "Loading into RAM...", None)
+            lines: list[str] = []
+            # --no-stub: esptool's own helper program lives in RAM too and would collide with the one being loaded
+            rc = run_process(esptool_cmd(["--chip", chip, "--port", port, "--baud", str(self.settings.get("baud", 460800)),
+                                          "--no-stub", "--after", _c("no-reset"), _c("load-ram"), str(img)]),
+                             lambda l: (lines.append(l), self.log(l, "dim")), self._cancel)
+            if rc != 0:
+                raise JobError("Loading into RAM failed.", esptool_hint("\n".join(lines)))
+            self.log("✔ Running from RAM. Press the board's reset button to go back to the program on its flash.", "success")
+            if self.settings.get("auto_monitor", True):
+                self.monitor.start(port, int(self.settings.get("monitor_baud", 115200)))
+            return f"{img.name} is running from RAM"
+        return self._start_job("Run from RAM", job)
+
     def reset_settings(self, port: str) -> dict:
         """Erase only the NVS partition(s): saved Wi-Fi, preferences. The program stays."""
         def job():
@@ -1546,9 +2046,12 @@ class Controller:
             return "Flash wiped clean"
         return self._start_job("Erase", job)
 
-    def _flash(self, port: str, chip: str, files: list[tuple[int, Path]], baud: int, erase: bool):
+    def _flash(self, port: str, chip: str, files: list[tuple[int, Path]], baud: int, erase: bool,
+               flash_size: str | None = None):
         args = ["--chip", chip, "--port", port, "--baud", str(baud),
                 "--before", _c("default-reset"), "--after", _c("hard-reset"), _c("write-flash")]
+        if flash_size:  # e.g. "detect": re-flag the bootloader for this board's real flash size
+            args += ["--flash-size" if ESPTOOL_V5 else "--flash_size", flash_size]
         if erase:
             args.append("--erase-all")
         for off, path in files:
@@ -1601,16 +2104,324 @@ class Controller:
                 results = [{"status": "skipped", "kind": None, "name": "upload", "where": None,
                             "detail": f"Upload failed: {e}", "id": None}]
             self.catalog.reload()
+        return self._report_upload(results)
+
+    def _report_upload(self, results: list[dict]) -> dict:
         for r in results:
             if r["status"] == "skipped":
                 self.log(f"Upload: skipped {r['name']} - {r['detail']}", "warn")
             else:
                 self.log(f"Upload: {r['status']} {r['kind']} '{r['name']}' -> {r['where']} ({r['detail']})", "ok")
+        for r in results:
+            if r["status"] != "skipped" and r.get("id"):
+                self._espnow_note("pkg:" + str(r["id"]).split(":")[-1], uploaded=True)
         self.events.emit("catalog_changed")
         if any(r["kind"] == "library" for r in results):
             self.events.emit("libraries_changed")
         self.events.emit("uploaded", results=results, user_libraries=self.catalog.user_libraries())
         return {"ok": True, "results": results}
+
+    # ESP-NOW links -------------------------------------------------------------------
+    def _espnow_note(self, item_id: str, uploaded: bool = False) -> None:
+        """One log line about a project's ESP-NOW link (never the keys themselves)."""
+        if not item_id.startswith("pkg:"):
+            return
+        try:
+            s = self.catalog.espnow_summaries().get(item_id)
+        except Exception:
+            return
+        if not s:
+            return
+        bits = [f"channel {s['channel']}" if s["channel"] else "channel not set in the code",
+                f"tag {s['tag']}" if s["tag"] else None,
+                "encrypted" if s["pmk"] and s["lmk"] else "not fully encrypted"]
+        who = (" · pairs with " + ", ".join(p["name"] for p in s["paired"])) if s["paired"] else \
+              (" · no other project in your library has the same keys" if s["pmk"] or s["lmk"] else "")
+        self.log("📶 ESP-NOW link: " + " · ".join(b for b in bits if b) + who, "accent")
+        for w in s["warnings"]:
+            self.log("   ⚠ " + w, "warn")
+        for n in s["near"]:
+            self.log(f"   ⚠ {n['name']} uses some of the same settings, but its {', '.join(n['differs'])} "
+                     "differ, so the two boards won't talk to each other.", "warn")
+        if uploaded and s["paired"]:
+            self.log("   Flash every board in the pair, so they all have the same keys.", "dim")
+
+    def espnow_new_keys(self, item_ids: list[str], channel=None, source: str | None = None) -> dict:
+        """Write the same PMK + LMK (and optionally channel) into these projects, so they pair.
+        The keys are new random ones, or copied from the `source` project."""
+        import espnowkeys
+        ids = [str(i).split(":", 1)[-1] for i in (item_ids or [])]
+        src = None
+        if source:
+            sid = str(source).split(":", 1)[-1]
+            src = self.catalog.espnow_info(sid)
+            if not src or not (src["pmk"] or src["lmk"]):
+                return {"ok": False, "error": "That project has no keys to copy."}
+        if not ids:
+            return {"ok": False, "error": "Pick at least one project."}
+        try:
+            channel = int(channel) if channel not in (None, "", "keep") else None
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "The channel must be a number from 1 to 13."}
+        if channel is not None and not 1 <= channel <= 13:
+            return {"ok": False, "error": "The channel must be a number from 1 to 13."}
+        with self._upload_lock:
+            targets = []
+            for pid in ids:
+                pkg = self.catalog.packages.get(pid)
+                info = self.catalog.espnow_info(pid)
+                if not pkg or not info:
+                    return {"ok": False, "error": f"{pid} doesn't use ESP-NOW."}
+                if not pkg["user"]:
+                    return {"ok": False, "error": f"{pkg['meta'].get('name', pid)} is a built-in example. "
+                                                  "Upload your own copy to change its keys."}
+                if not (info["pmk"] or info["lmk"]):
+                    return {"ok": False, "error": f"No keys were found in {pkg['meta'].get('name', pid)}'s code "
+                                                  "to replace. Add a PMK and LMK setting first."}
+                if channel is not None and not info["channel"]:
+                    return {"ok": False, "error": f"{pkg['meta'].get('name', pid)} doesn't set its channel "
+                                                  "in a way the app can change. Leave the channel as it is."}
+                targets.append((pid, pkg, info))
+            link = espnowkeys.new_link(channel=channel)
+            if src:   # copy: its keys, tag and (unless a channel was picked) its channel
+                for what in ("pmk", "lmk"):
+                    if src[what]:
+                        link[what] = src[what]["value"]
+                link["tag"] = src["tag"]["value"] if src["tag"] else None
+                if channel is None and src["channel"]:
+                    link["channel"] = src["channel"]["value"]
+            changed = []
+            for pid, pkg, info in targets:
+                try:
+                    done = espnowkeys.apply(Path(pkg["dir"]), info, link)
+                except (ValueError, OSError, UnicodeDecodeError) as e:
+                    return {"ok": False, "error": f"Couldn't update {pkg['meta'].get('name', pid)}: {e}",
+                            "changed": changed}
+                changed.append({"name": pkg["meta"].get("name", pid), "where": done})
+                self.catalog._espnow_cache.pop(pid, None)
+        names = " and ".join(c["name"] for c in changed) if len(changed) <= 2 else f"{len(changed)} projects"
+        src_name = src and self.catalog.packages[str(source).split(":", 1)[-1]]["meta"].get("name", source)
+        self.log((f"🔑 Keys from {src_name} copied into {names}" if src else f"🔑 New ESP-NOW keys written into {names}") + (f" (channel {channel})" if channel else "") + ".", "success")
+        for c in changed:
+            self.log(f"   {c['name']}: " + ", ".join(c["where"]), "dim")
+        self.log("   Flash every one of these boards again. Boards with the old keys can't talk to them any more. "
+                 "The files you originally uploaded from aren't changed.", "dim")
+        self.events.emit("catalog_changed", items=self.catalog.items())
+        return {"ok": True, "changed": changed, "fp": espnowkeys.link_id(espnowkeys.scan(Path(targets[0][1]["dir"])))}
+
+    def espnow_pair(self, pairs: list[dict], channel=None, opts: dict | None = None, source: str | None = None) -> dict:
+        """Pair boards that are all plugged in now: make fresh keys, write them into each board's project
+        (the same project, or different ones such as a transmitter and a receiver), then flash every board."""
+        try:
+            pairs = [{"port": str(x["port"]), "item": "pkg:" + str(x["item"]).split(":", 1)[-1]} for x in (pairs or [])]
+        except (KeyError, TypeError):
+            return {"ok": False, "error": "Choose a project for each board."}
+        ports = [x["port"] for x in pairs]
+        if len(pairs) < 2:
+            return {"ok": False, "error": "Plug in at least two boards and choose a project for each."}
+        if len(set(ports)) != len(ports):
+            return {"ok": False, "error": "Each board can only be in the pairing once."}
+        connected = {p["device"] for p in self.ports}
+        missing = [p for p in ports if p not in connected]
+        if missing:
+            return {"ok": False, "error": f"{', '.join(missing)} isn't plugged in. Both boards must be connected at the same time."}
+        for x in pairs:
+            info = self.catalog.espnow_info(x["item"].split(":", 1)[1])
+            if not info:
+                return {"ok": False, "error": f"{x['item'][4:]} doesn't use ESP-NOW."}
+        opts = dict(opts or {})
+
+        def job():
+            # 1. make sure every board answers before any keys change
+            for i, x in enumerate(pairs, 1):
+                self.stage("connect", f"Checking board {i} of {len(pairs)} on {x['port']}...", None)
+                if self.monitor.running:
+                    self.monitor.stop()
+                self._check_port(x["port"])
+                if x["port"] not in self.devices:
+                    self._identify(x["port"], quiet=True, probe=False)
+                if x["port"] not in self.devices:
+                    raise JobError(f"The board on {x['port']} didn't answer.", "Check its cable, then try again. No keys were changed.")
+            # 2. fresh keys into every project used
+            items = list(dict.fromkeys(x["item"] for x in pairs))
+            r = self.espnow_new_keys(items, channel, source)
+            if not r.get("ok"):
+                raise JobError(r.get("error", "Couldn't write the new keys."))
+            # 3. flash each board with its own project
+            done, failed = [], []
+            names = {it["id"]: it["name"] for it in self.catalog.items()}
+            saved = self.settings.get("sketch_options", {})
+            for i, x in enumerate(pairs, 1):
+                name = names.get(x["item"], x["item"])
+                self.log(f"━━━ Pairing board {i} of {len(pairs)}: {name} → {x['port']} ━━━", "accent")
+                try:
+                    self._upload(x["item"], x["port"], dict(opts, monitor=False, improv=False,
+                                                         options=dict(saved.get(x["item"][4:], {}))))
+                    done.append(f"{name} on {x['port']}")
+                except JobCancelled:
+                    raise
+                except Exception as e:
+                    failed.append(x["port"])
+                    self.log(f"✖ {x['port']}: {e}" + (f" ({e.hint})" if isinstance(e, JobError) and e.hint else ""), "err")
+            if failed:
+                raise JobError(f"Paired {len(done)} of {len(pairs)} boards. {', '.join(failed)} still has the old keys.",
+                               "Fix the problem shown in the log, then flash that board with its project again "
+                               "(the new keys are already in it).")
+            self.log(f"🔗 Paired: {' + '.join(done)}. They now share new keys" + (f" on channel {channel}" if channel not in (None, '', 'keep') else "") + ".", "success")
+            return f"Paired {len(done)} boards" + (" with the copied keys" if source else " with new keys")
+        return self._start_job("Pairing", job)
+
+    def espnow_lines(self, item_id: str) -> dict:
+        """The exact lines holding a project's link settings, to copy back into the original source."""
+        pid = str(item_id).split(":", 1)[-1]
+        info = self.catalog.espnow_info(pid)
+        pkg = self.catalog.packages.get(pid)
+        if not info or not pkg:
+            return {"ok": False, "error": "That project doesn't use ESP-NOW."}
+        rows = []
+        for what in ("channel", "tag", "pmk", "lmk"):
+            k = info.get(what)
+            if not k:
+                continue
+            text = (Path(pkg["dir"]) / k["file"]).read_text("utf-8", errors="replace")
+            start = text.rfind("\n", 0, k["start"]) + 1
+            end = text.find("\n", k["end"])
+            rows.append({"what": what, "file": k["file"], "line": k["line"],
+                         "text": text[start:end if end >= 0 else len(text)].rstrip("\r")})
+        return {"ok": True, "lines": rows}
+
+    # install from a link -------------------------------------------------------------
+    GITHUB_RE = re.compile(r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?"
+                           r"(?:/(releases(?:/tag/([^/?#]+)|/latest)?|tree/([^?#]+)|blob/([^?#]+)))?/?(?:[?#].*)?$")
+    FILE_EXT = (".bin", ".zip", ".ino", ".py", ".mpy", ".json", ".yaml", ".yml", ".js", ".lua", ".h", ".cpp", ".c")
+
+    def import_link(self, url: str) -> dict:
+        """Install from a link: a GitHub repo / release / file, a project's web-install page,
+        an ESP Web Tools manifest, or a direct link to a .bin / .zip / sketch / script."""
+        url = (url or "").strip().strip("<>\"'")
+        if re.fullmatch(r"[\w.-]+/[\w.-]+", url):  # owner/repo
+            url = "https://github.com/" + url
+        if url.startswith(("github.com/", "www.")):
+            url = "https://" + url
+        if not re.match(r"^https?://[^\s/]+\.[^\s]+$", url):
+            return {"ok": False, "error": "That doesn't look like a web link."}
+
+        def job():
+            work = APP_DIR / "cache" / "link-import" / str(int(time.time() * 1000))
+            work.mkdir(parents=True, exist_ok=True)
+            try:
+                self.log(f"Importing {url}", "accent")
+                fetch = lambda u: self._link_download(u, work)
+                paths, source = self._resolve_link(url, work, fetch)
+                self.stage("download", "Sorting what was downloaded...", None)
+                with self._upload_lock:
+                    results = importer.Sorter(LIB_DIR, set(self.catalog.packages), fetch=fetch,
+                                              source_url=source).add_paths([str(p) for p in paths])
+                    self.catalog.reload()
+                self._report_upload(results)
+                added = [r for r in results if r["status"] != "skipped"]
+                if not added:
+                    raise JobError("Nothing that can be flashed was found at that link.",
+                                   results[0]["detail"] if results else "")
+                return f"Imported {len(added)} item{'s' if len(added) > 1 else ''} from the link"
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+        return self._start_job("Import link", job)
+
+    def _link_download(self, url: str, work: Path, name: str | None = None) -> Path:
+        name = name or firmware_sources.file_name(url)
+        dest = work / "files" / name
+        n = 1
+        while dest.exists():
+            n += 1
+            dest = work / "files" / f"{n}-{name}"
+        self.log(f"Downloading {url}", "dim")
+
+        def prog(done, total):
+            self.stage("download", f"Downloading {name} · {done / 1e6:.1f} MB", done * 100 / total if total else None)
+        http_download(url, dest, prog, self._cancel)
+        return dest
+
+    def _resolve_link(self, url: str, work: Path, fetch) -> tuple[list[Path], str | None]:
+        """-> (local files/folders to sort, URL a manifest's relative paths are based on)."""
+        self.stage("download", "Looking at the link...", None)
+        gh = self.GITHUB_RE.match(url)
+        if gh:
+            return self._resolve_github(gh, work, fetch)
+        path_part = urllib.parse.urlparse(url).path.lower()
+        if path_part.endswith(self.FILE_EXT):
+            f = fetch(url)
+            return [f], url if f.suffix.lower() == ".json" else None
+        # a web page: look for an ESP Web Tools install button, or links to firmware
+        html = http_get_text(url)
+        m = re.search(r"<esp-web-install-button[^>]*\smanifest\s*=\s*[\"']([^\"']+)", html, re.I)
+        if m:
+            murl = urllib.parse.urljoin(url, m.group(1))
+            self.log(f"Found an install button: {murl}", "info")
+            return [fetch(murl)], murl
+        links = sorted(set(urllib.parse.urljoin(url, h) for h in
+                           re.findall(r"href=[\"']([^\"']+\.(?:bin|zip|json))[\"'#?]", html, re.I)))
+        links = [l for l in links if "manifest" in l.lower() or l.lower().endswith(".bin")][:8]
+        if not links:
+            raise JobError("No firmware or install button found on that page.",
+                           "Some install pages build their files in JavaScript. Try a link to the project's "
+                           "GitHub page, its releases, or a .bin file.")
+        return [fetch(l) for l in links], None
+
+    def _resolve_github(self, gh: re.Match, work: Path, fetch) -> tuple[list[Path], str | None]:
+        owner, repo, kind, tag, tree, blob = gh.groups()
+        api = f"https://api.github.com/repos/{owner}/{repo}"
+        if blob:  # one file
+            return [fetch(f"https://raw.githubusercontent.com/{owner}/{repo}/{blob}")], None
+        if not tree:
+            try:
+                rel = json.loads(http_get_text(f"{api}/releases/tags/{tag}" if tag else f"{api}/releases/latest"))
+            except Exception:
+                rel = None
+                if kind and kind.startswith("releases"):
+                    raise JobError(f"{owner}/{repo} has no published releases.", "Paste the repository link instead.")
+            if rel and rel.get("assets"):
+                picked = self._pick_assets(rel["assets"])
+                if picked:
+                    self.log(f"{owner}/{repo} release {rel.get('tag_name')}: {', '.join(a['name'] for a in picked)}", "info")
+                    return [fetch(a["browser_download_url"]) for a in picked], None
+        # no usable release: take the source code
+        ref, sub = "HEAD", ""
+        if tree:
+            ref, _, sub = tree.partition("/")
+        self.log(f"Downloading the source of {owner}/{repo}" + (f" ({tree})" if tree else ""), "info")
+        z = self._link_download(f"https://codeload.github.com/{owner}/{repo}/zip/{ref}", work, f"{repo}.zip")
+        if not sub:
+            return [z], None
+        out = work / "src"
+        importer.safe_extract(z, out)
+        tops = [d for d in out.iterdir() if d.is_dir()]
+        target = (tops[0] if len(tops) == 1 else out) / sub
+        if not target.exists():
+            raise JobError(f"{sub} wasn't found in {owner}/{repo}.")
+        return [target], None
+
+    def _pick_assets(self, assets: list[dict]) -> list[dict]:
+        """Release files worth importing. Manifests win; huge lists are narrowed to the connected chip."""
+        junk = re.compile(r"\.(?:elf|map|sha256|md5|sig|txt|uf2|hex|tar\.gz|tgz|gz)$|source code", re.I)
+        assets = [a for a in assets if not junk.search(a["name"])]
+        manifests = [a for a in assets if a["name"].lower().endswith(".json") and "manifest" in a["name"].lower()]
+        if manifests:
+            return manifests[:4]
+        cands = [a for a in assets if a["name"].lower().endswith((".bin", ".zip"))]
+        if len(cands) <= 8:
+            return cands
+        chips = {d["chip"] for d in self.devices.values() if d.get("chip")}
+        if chips:
+            def tokens(c):
+                t = c.replace("esp32", "")
+                return [c, "esp32-" + t if t else "esp32", f"_{t}", f"-{t}"] if t else ["esp32", "esp32_", "esp32."]
+            narrowed = [a for a in cands for c in chips if any(tok in a["name"].lower() for tok in tokens(c))]
+            narrowed = list({a["name"]: a for a in narrowed}.values())
+            if 0 < len(narrowed) <= 8:
+                return narrowed
+        raise JobError(f"That release has {len(cands)} different firmware files.",
+                       "Open the release page, right-click the file for your board, choose 'Copy link', and paste that.")
 
     def remove_package(self, item_id: str) -> dict:
         key = item_id.partition(":")[2]

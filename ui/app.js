@@ -34,7 +34,7 @@ function hue(str) {
 
 async function init() {
   const data = await API.bootstrap();
-  Object.assign(S, { items: data.items, libraries: data.libraries, ports: data.ports, devices: data.devices || {},
+  Object.assign(S, { items: data.items, libraries: data.libraries, ports: data.ports, devices: data.devices || {}, driverIssues: data.driver_issues || [],
     settings: data.settings, chips: data.chips, busy: data.busy });
   S.port = pickDefaultPort();
   buildPins(); buildMeter(); bindUI();
@@ -66,7 +66,12 @@ function handle(e) {
     case "log": log(e.text, e.level); break;
     case "job": onJob(e); break;
     case "ports": {
-      S.ports = e.ports; S.devices = e.devices || S.devices;
+      S.ports = e.ports; S.devices = e.devices || S.devices; renderMulti();
+      if (e.driver_issues) {
+        const fresh = e.driver_issues.length && !(S.driverIssues || []).length;
+        S.driverIssues = e.driver_issues;
+        if (fresh) toast("Driver needed", `${e.driver_issues[0].name} is plugged in, but Windows has no driver for it.`, "err", 9000);
+      }
       const prev = S.port;
       S.port = pickDefaultPort(e.appeared || []);
       if (e.appeared && e.appeared.length) toast("Board plugged in", `${e.appeared[0]} detected`, "ok");
@@ -100,6 +105,11 @@ function handle(e) {
     }
     case "serial": serialWrite(e.text); break;
     case "catalog_changed": refreshItems(); break;
+    case "improv_offer": S.wifiAfterJob = e.port; openWifi(e.port, e.name, false); break;
+    case "improv": onImprov(e); break;
+    case "ota_devices": renderOtaList(e.devices || []); break;
+    case "board_contents": S.contents = e; S.boardFiles = {}; renderContents(); break;
+    case "board_files": (S.boardFiles = S.boardFiles || {})[e.label] = e; renderContents(); break;
     case "libraries_changed": refreshLibState(); break;
     case "uploaded":
       if (e.user_libraries) { S.libState.uploaded = e.user_libraries; renderTabs(); renderFilters(); renderLibs(); }
@@ -111,8 +121,47 @@ function handle(e) {
 const STAGE_LABEL = { connect: "Connecting", download: "Downloading", compile: "Building", erase: "Erasing", flash: "Flashing" };
 
 function onJob(e) {
+  if (e.job === "Wi-Fi flash") {
+    const st = $("#otaStatus");
+    st.textContent = e.stage === "error" ? "⚠ " + e.text + (e.hint ? " " + e.hint : "") : e.stage === "cancelled" ? "Cancelled." : (e.text || "") + (e.progress > 0 && e.progress < 100 ? ` ${Math.round(e.progress)}%` : "");
+    st.className = "wifi-status " + (e.stage === "error" ? "err" : e.stage === "done" ? "ok" : "busy");
+    $("#otaGo").textContent = ["done", "error", "cancelled"].includes(e.stage) ? "Send" : "Cancel";
+  }
+  if (e.job === "Wi-Fi setup") {
+    const st = $("#wifiStatus");
+    st.textContent = e.stage === "error" ? "⚠ " + e.text + (e.hint ? " " + e.hint : "") : e.stage === "cancelled" ? "Cancelled." : e.text || "";
+    st.className = "wifi-status " + (e.stage === "error" ? "err" : e.stage === "done" ? "ok" : "busy");
+    $("#wifiGo").disabled = !["done", "error", "cancelled"].includes(e.stage);
+  }
+  if (["done", "error", "cancelled"].includes(e.stage) && S.wifiAfterJob && e.job !== "Wi-Fi setup") {
+    const port = S.wifiAfterJob; S.wifiAfterJob = null;
+    if (e.stage === "done" && !$("#wifiModal").hidden) setTimeout(() => API.wifi_scan(port), 300);
+  }
+  if (e.job === "Pairing") {
+    const st = $("#keysStatus"), end = ["done", "error", "cancelled"].includes(e.stage);
+    st.textContent = e.stage === "error" ? "⚠ " + e.text + (e.hint ? " " + e.hint : "") : e.stage === "cancelled" ? "Cancelled." : e.stage === "done" ? "✓ " + e.text
+      : (e.text || "Working…") + (e.progress > 0 && e.progress < 100 ? ` ${Math.round(e.progress)}%` : "");
+    st.className = "wifi-status " + (e.stage === "error" ? "err" : e.stage === "done" ? "ok" : "busy");
+    $("#pairGo").textContent = end ? "🔗 Pair and flash" : "Cancel";
+    if (e.stage === "done") setTimeout(() => { $("#keysModal").hidden = true; }, 1500);
+  }
+  if (e.job === "Board contents" || e.job === "Board files") {
+    const st = $("#viewStatus");
+    st.textContent = e.stage === "error" ? "⚠ " + e.text + (e.hint ? " " + e.hint : "") : e.stage === "cancelled" ? "Cancelled."
+      : e.stage === "done" ? "✓ " + e.text + (S.contents && S.contents.time ? ` · read at ${S.contents.time}` : "")
+      : (e.text || "Reading…") + (e.progress > 0 && e.progress < 100 ? ` ${Math.round(e.progress)}%` : "");
+    st.className = "view-status" + (e.stage === "error" ? " err" : "");
+  }
+  if (e.job === "Import link") {
+    const st = $("#linkStatus");
+    st.textContent = e.stage === "done" ? "✓ " + e.text : e.stage === "error" ? "⚠ " + e.text + (e.hint ? " " + e.hint : "")
+      : e.stage === "cancelled" ? "Cancelled." : (e.text || "Working…") + (e.progress != null && e.progress > 0 ? ` ${Math.round(e.progress)}%` : "");
+    st.className = e.stage === "error" ? "err" : e.stage === "done" ? "ok" : "";
+    $("#linkGo").textContent = ["done", "error", "cancelled"].includes(e.stage) ? "Import" : "Cancel";
+  }
   const terminal = ["done", "error", "cancelled"].includes(e.stage);
   S.busy = terminal ? null : (e.job || S.busy || "Working");
+  if (terminal && !$("#viewModal").hidden) renderContents();
   const meter = $("#meter");
   meter.classList.remove("err", "okall");
   if (terminal) {
@@ -173,13 +222,22 @@ function renderPorts() {
     sel.append(h("option", { value: p.device, selected: p.device === S.port }, label));
   }
   sel.disabled = !S.ports.length;
-  $("#identifyBtn").disabled = !S.port || !!S.busy;
+  $("#identifyBtn").disabled = !S.port || !!S.busy; $("#viewBtn").disabled = !S.port || !!S.busy;
 }
 
 function renderDevice() {
   const box = $("#device"); const dev = currentDevice(); const p = portInfo();
   let state, name, desc, text = "????", sub = "no board";
-  if (!S.ports.length) { state = "none"; name = "No board yet"; desc = "Plug an ESP32 into a USB port"; }
+  const issue = !S.ports.some(x => x.likely) && (S.driverIssues || [])[0];
+  $("#driverFix").hidden = !issue;
+  if (issue) {
+    state = "driver"; name = "Driver needed"; text = issue.chip.split(" ")[0]; sub = "no driver";
+    desc = issue.problem === 28 ? `Your board's ${issue.chip} USB chip is plugged in, but Windows has no driver for it.`
+      : `Your board's ${issue.chip} USB chip is plugged in, but ${issue.reason}.`;
+    $("#driverHow").textContent = issue.how;
+    $("#driverGet").onclick = () => API.open_url(issue.url);
+  }
+  else if (!S.ports.length) { state = "none"; name = "No board yet"; desc = "Plug an ESP32 into a USB port"; }
   else if (S.port && S.probing[S.port]) { state = "probing"; name = "Identifying…"; desc = `Talking to ${S.port}`; text = "· · ·"; sub = "handshake"; }
   else if (dev) {
     state = "ready"; name = dev.chip_label; desc = dev.description; text = dev.chip_label;
@@ -194,7 +252,7 @@ function renderDevice() {
   $("#specFlash").textContent = dev ? dev.flash : "—";
   $("#specPsram").textContent = dev ? (dev.psram ? "yes" : "no") : "—";
   $("#specUsb").textContent = p ? p.bridge.replace("Espressif ", "") : "—";
-  $("#identifyBtn").disabled = !S.port || !!S.busy;
+  $("#identifyBtn").disabled = !S.port || !!S.busy; $("#viewBtn").disabled = !S.port || !!S.busy;
   renderSuggest();
 }
 
@@ -299,7 +357,8 @@ function renderCards() {
     const chipPills = (it.chips && it.chips.length ? it.chips : ["any"]).map(c =>
       h("span", { class: `cp${dev && (c === dev.chip || c === "any") ? " ok" : ""}${it.source === "firmware" && it.cached.includes(c) ? " cached" : ""}` },
         c === "any" ? "ANY CHIP" : (S.chips[c] || c).replace("ESP32-", "").replace("ESP32", "ESP32")));
-    const ready = it.source === "firmware" ? (it.cached.length ? `● ${it.cached.length} offline` : "☁ auto-download") : it.source === "sketch" ? "⚙ builds for your chip" : it.source === "python" ? "🐍 copies to board" : "💾 ready to flash";
+    const ready = it.source === "firmware" ? (it.cached.length ? `● ${it.cached.length} offline` : "☁ auto-download")
+      : KIND_FOOT[it.kind] || (it.source === "sketch" ? KIND_FOOT.sketch : it.source === "python" ? KIND_FOOT.micropython : "💾 ready to flash");
     const card = h("button", {
       class: `card${S.selected === it.id ? " sel" : ""}${fit === false ? " nofit" : ""}${sugg.has(it.id) ? " sug" : ""}`,
       style: `--h:${hue(it.category)};--n:${n++}`,
@@ -345,14 +404,22 @@ function renderLibs() {
 
 function selectedItem() { return S.items.find(i => i.id === S.selected); }
 
+function espPorts() { return (S.ports || []).filter(p => p.likely || (S.devices || {})[p.device]).map(p => p.device); }
+function renderMulti() {
+  const n = espPorts().length;
+  $("#optAllWrap").hidden = n < 2;
+  if (n < 2) $("#optAll").checked = false;
+  $("#optAllText").textContent = `Flash all ${n} connected boards`;
+}
 function renderPad() {
+  renderMulti();
   const it = selectedItem();
   const fitEl = $("#padFit");
   if (!it) {
     $("#padIcon").textContent = "❔"; $("#padName").textContent = "Pick something to flash";
     fitEl.textContent = "Choose a firmware or sketch above"; fitEl.className = "pad-fit";
     $("#padDesc").textContent = ""; $("#padLibs").innerHTML = ""; $("#padOpts").innerHTML = ""; $("#padLink").hidden = true;
-    $("#padClose").hidden = true; $("#padIcon").style.background = "";
+    $("#padClose").hidden = true; $("#padIcon").style.background = ""; $("#padNow").hidden = true;
     renderZap(); return;
   }
   $("#padIcon").textContent = it.icon || "📦";
@@ -372,6 +439,7 @@ function renderPad() {
   const libs = $("#padLibs"); libs.innerHTML = "";
   if (it.libraries && it.libraries.length) it.libraries.forEach(l => libs.append(h("span", {}, "📚 " + l)));
   renderOptions(it);
+  renderNow(it);
   renderZap();
 }
 
@@ -382,6 +450,8 @@ function renderOptions(it) {
     const val = saved[o.key] !== undefined ? saved[o.key] : (o.default !== undefined ? o.default : "");
     let input;
     if (o.type === "bool") input = h("input", { type: "checkbox", "data-key": o.key, checked: !!val && val !== "0", style: "height:18px;width:18px" });
+    else if (o.type === "select") input = h("select", { "data-key": o.key },
+      ...(o.choices || []).map(ch => h("option", { value: ch.value, selected: String(ch.value) === String(val) }, ch.label)));
     else input = h("input", { "data-key": o.key, type: o.type === "password" ? "password" : "text", value: val,
       placeholder: o.placeholder || "", inputmode: o.type === "int" ? "numeric" : undefined });
     form.append(h("label", { class: o.full ? "full" : "" }, o.label + (o.required ? " *" : ""), input, o.hint ? h("span", { class: "hint" }, o.hint) : null));
@@ -414,7 +484,7 @@ function renderKnobs() {
 function renderTools() {
   $("#dlAllBtn").disabled = !!S.busy;
   if (!$("#toolsModal").hidden) renderTools();
-  $("#identifyBtn").disabled = !S.port || !!S.busy;
+  $("#identifyBtn").disabled = !S.port || !!S.busy; $("#viewBtn").disabled = !S.port || !!S.busy;
   renderBanner();
 }
 
@@ -451,9 +521,17 @@ async function zap() {
   let options;
   try { options = collectOptions(it); } catch (err) { toast("Missing info", err.message, "err"); return; }
   setTerm("log");
-  log(`━━━ Flashing ${it.name} → ${S.port} ━━━`, "accent");
   $("#meter").classList.remove("err", "okall");
-  run(API.upload(it.id, S.port, { erase: $("#optErase").checked, baud: S.settings.baud, options }));
+  const opts = { erase: $("#optErase").checked, baud: S.settings.baud, options };
+  const many = espPorts();
+  if ($("#optAll").checked && many.length > 1) {
+    if (!confirm(`Flash ${it.name} to all ${many.length} boards (${many.join(", ")})?`)) return;
+    log(`━━━ Flashing ${it.name} → ${many.length} boards ━━━`, "accent");
+    run(API.upload_many(it.id, many, opts));
+  } else {
+    log(`━━━ Flashing ${it.name} → ${S.port} ━━━`, "accent");
+    run(API.upload(it.id, S.port, opts));
+  }
 }
 
 async function refreshItems() { S.items = await API.items(); renderTabs(); renderCards(); renderPad(); }
@@ -473,7 +551,240 @@ async function removePkg(it) {
 }
 
 /* ------------------------------------------------------------------ uploads */
-const KIND_ICON = { firmware: "💾", sketch: "🧪", library: "📚" };
+const KIND_ICON = { firmware: "💾", sketch: "🧪", library: "📚", python: "🐍", esphome: "🏡", platformio: "🐜", espruino: "🟨", lua: "🌙" };
+const KIND_FOOT = { sketch: "⚙ builds for your chip", platformio: "🐜 PlatformIO build", esphome: "🏡 ESPHome build",
+  micropython: "🐍 copies to board", circuitpython: "🟣 copies to CIRCUITPY", espruino: "🟨 saves to Espruino", lua: "🌙 writes to NodeMCU" };
+const OTA_METHOD_LABEL = { espota: "ArduinoOTA", http: "web updater", tasmota: "Tasmota", esphome: "ESPHome" };
+function openOta() {
+  const it = selectedItem(); if (!it) { toast("Flash over Wi-Fi", "Pick something to flash first.", "err"); return; }
+  if (it.source === "python") { toast("Flash over Wi-Fi", "Scripts are copied over USB, not Wi-Fi.", "err"); return; }
+  $("#otaWhat").textContent = it.name;
+  const sel = $("#otaChip"); sel.innerHTML = "";
+  ((it.chips && it.chips.length) ? it.chips : Object.keys(S.chips)).forEach(c => sel.append(h("option", { value: c }, S.chips[c] || c)));
+  const dev = currentDevice(); if (dev && [...sel.options].some(o => o.value === dev.chip)) sel.value = dev.chip;
+  $("#otaMethod").value = it.kind === "esphome" ? "esphome" : it.id === "fw:tasmota" || /tasmota/i.test(it.id) ? "tasmota" : it.source === "firmware" ? "http" : "espota";
+  $("#otaStatus").textContent = ""; $("#otaGo").textContent = "Send";
+  $("#otaModal").hidden = false;
+  if (!S.busy) run(API.ota_scan());
+}
+function closeOta() { $("#otaModal").hidden = true; if (S.busy === "Wi-Fi flash") API.cancel(); }
+function renderOtaList(devs) {
+  const box = $("#otaList"); box.innerHTML = "";
+  if (!devs.length) { box.append(h("small", { class: "none" }, "No boards found automatically. Type the address below (find it in your router or the board's serial output).")); return; }
+  devs.forEach(d => box.append(h("button", { type: "button", class: "net",
+    onclick: ev => { $("#otaIp").value = d.ip; if (d.method) $("#otaMethod").value = d.method;
+      if (d.chip && [...$("#otaChip").options].some(o => o.value === d.chip)) $("#otaChip").value = d.chip;
+      S.otaTarget = d; box.querySelectorAll(".net").forEach(b => b.classList.remove("on")); ev.currentTarget.classList.add("on"); } },
+    h("span", { class: "bars" }, "📡"), `${d.name}  ·  ${d.ip}`, h("small", {}, `${OTA_METHOD_LABEL[d.method] || d.kind}${d.chip ? " · " + (S.chips[d.chip] || d.chip) : ""}`))));
+}
+function openWifi(port, name, scanNow = true) {
+  S.wifiPort = port;
+  $("#wifiBoard").textContent = name ? `${name} on ${portName(port)}` : portName(port);
+  $("#wifiNets").innerHTML = ""; $("#wifiStatus").textContent = scanNow ? "" : "Waiting for the board to start…";
+  $("#wifiStatus").className = "wifi-status busy";
+  if (!$("#wifiSsid").value && S.settings.last_ssid) $("#wifiSsid").value = S.settings.last_ssid;
+  $("#wifiPass").value = ""; $("#wifiGo").disabled = false; $("#wifiGo").textContent = "Connect";
+  $("#wifiModal").hidden = false;
+  if (scanNow) run(API.wifi_scan(port));
+}
+function closeWifi() { $("#wifiModal").hidden = true; if (S.busy === "Wi-Fi setup") API.cancel(); }
+function onImprov(e) {
+  if (e.networks) {
+    const box = $("#wifiNets"); box.innerHTML = "";
+    e.networks.slice(0, 12).forEach(n => {
+      const bars = n.rssi > -55 ? "▂▄▆█" : n.rssi > -67 ? "▂▄▆_" : n.rssi > -78 ? "▂▄__" : "▂___";
+      box.append(h("button", { type: "button", class: "net" + ($("#wifiSsid").value === n.ssid ? " on" : ""),
+        onclick: ev => { $("#wifiSsid").value = n.ssid; box.querySelectorAll(".net").forEach(b => b.classList.remove("on"));
+                         ev.currentTarget.classList.add("on"); $("#wifiPass").focus(); } },
+        h("span", { class: "bars" }, bars), n.ssid, n.secure ? h("small", {}, "🔒") : ""));
+    });
+    if (!e.networks.length) box.append(h("small", { class: "none" }, "No list from the board. Type the network name below."));
+  }
+  if (e.connected) {
+    const st = $("#wifiStatus"); st.className = "wifi-status ok"; st.innerHTML = "";
+    st.append(`✓ Connected to ${e.ssid}. `);
+    (e.urls || []).forEach(u => st.append(h("a", { href: "#", onclick: ev => { ev.preventDefault(); API.open_url(u); } }, u), " "));
+    $("#wifiGo").textContent = "Done"; S.wifiConnected = true;
+    toast("Wi-Fi connected", (e.urls && e.urls[0]) || e.ssid, "ok");
+  }
+}
+// ---- what's on the board -------------------------------------------------------------
+const GROUP_COLOR = { app: "var(--cyan)", nvs: "var(--lime)", fs: "var(--amber, #ffd93d)", ota: "var(--violet, #a78bfa)", other: "#8a8fa3", boot: "var(--pink)" };
+const GROUP_LABEL = { boot: "Start-up", app: "Programs", nvs: "Settings", fs: "Files", ota: "OTA state", other: "Other data" };
+function openView() {
+  if (!S.port) { toast("What's on this board", "Plug in a board first.", "err"); return; }
+  $("#viewModal").hidden = false;
+  $("#viewBoard").textContent = (currentDevice() || {}).chip_label ? `${currentDevice().chip_label} · ${S.port}` : S.port;
+  if (!S.contents || S.contents.port !== S.port) { S.contents = null; S.boardFiles = {}; renderContents(); readContents(); }
+  else renderContents();
+}
+function readContents() {
+  if (S.busy) { toast("Busy", `Wait for ${S.busy.toLowerCase()} to finish.`, "err"); return; }
+  $("#viewStatus").textContent = "Connecting to the board…"; $("#viewStatus").className = "view-status";
+  run(API.board_contents(S.port));
+}
+function closeView() { $("#viewModal").hidden = true; if (S.busy === "Board contents" || S.busy === "Board files") API.cancel(); }
+function renderContents() {
+  const c = S.contents, map = $("#viewMap"), list = $("#viewList"), legend = $("#viewLegend");
+  map.innerHTML = ""; list.innerHTML = ""; legend.innerHTML = "";
+  if (!c) { list.append(h("div", { class: "empty" }, "reading the board_")); return; }
+  const total = c.flash_size || Math.max(...c.partitions.map(p => p.offset + p.size), 0x400000);
+  const regions = [];
+  if (c.bootloader) regions.push({ group: "boot", title: "Start-up code", label: "bootloader + partition table", offset: 0, size: Math.min(...c.partitions.map(p => p.offset), 0x10000) || 0x9000, used: null, note: `Bootloader (${c.bootloader.used ? sizeTxt(c.bootloader.used) : "unknown size"}) and the partition table that lists everything below.` });
+  regions.push(...c.partitions);
+  let pos = 0;
+  regions.forEach((p, i) => {
+    if (p.offset > pos) map.append(h("div", { class: "free", style: `flex:${p.offset - pos}`, title: `unused · ${sizeTxt(p.offset - pos)}` }));
+    const used = p.used != null ? Math.min(100, p.used * 100 / p.size) : (p.group === "app" || p.group === "boot" ? 100 : 0);
+    const cell = h("div", { style: `flex:${p.size};--c:${GROUP_COLOR[p.group] || GROUP_COLOR.other}`, title: `${p.title} · ${p.label} · ${sizeTxt(p.size)}`,
+      onclick: () => { const el = list.children[i]; if (el) { el.scrollIntoView({ block: "nearest", behavior: "smooth" }); el.classList.add("on"); setTimeout(() => el.classList.remove("on"), 1200); } } },
+      h("i", { style: `width:${used}%` }));
+    map.append(cell); pos = Math.max(pos, p.offset + p.size);
+  });
+  if (total > pos) map.append(h("div", { class: "free", style: `flex:${total - pos}`, title: `not in any partition · ${sizeTxt(total - pos)}` }));
+  [...new Set(regions.map(r => r.group))].forEach(g => legend.append(h("span", { style: `--c:${GROUP_COLOR[g] || GROUP_COLOR.other}` }, GROUP_LABEL[g] || g)));
+  legend.append(h("span", { style: "--c:rgba(255,255,255,.15)" }, `${c.flash || sizeTxt(total)} flash`));
+  (c.notes || []).forEach(n => list.append(h("div", { class: "vpart", style: "--c:var(--amber, #ffd93d)" }, h("small", {}, "⚠ " + n))));
+  regions.forEach(p => list.append(renderPart(p, c)));
+}
+function sizeTxt(n) {
+  if (n == null || isNaN(n)) return "?";
+  return n >= 1048576 ? `${+(n / 1048576).toFixed(n % 1048576 ? 2 : 0)} MB` : n >= 1024 ? `${+(n / 1024).toFixed(n % 1024 ? 1 : 0)} KB` : `${n} B`;
+}
+function hex(n) { return "0x" + n.toString(16).padStart(6, "0"); }
+function renderPart(p, c) {
+  const box = h("div", { class: "vpart", style: `--c:${GROUP_COLOR[p.group] || GROUP_COLOR.other}` });
+  box.append(h("div", { class: "vpart-head" }, h("b", {}, p.title), h("code", {}, `${p.label} · ${hex(p.offset)}`),
+    p.running ? h("span", { class: "badge" }, "RUNNING") : null, p.encrypted ? h("span", { class: "badge" }, "ENCRYPTED") : null,
+    h("span", { class: "size" }, p.used != null && p.size ? `${sizeTxt(p.used)} of ${sizeTxt(p.size)}` : sizeTxt(p.size))));
+  if (p.app) {
+    const a = p.app;
+    if (a.empty) box.append(h("small", {}, "Empty: no program in this slot."));
+    else {
+      box.append(h("div", { class: "app-line" }, a.label + (a.project && !a.label.includes(a.project) ? ` · ${a.project}` : "") + (a.version && !a.label.includes(a.version) ? ` ${a.version}` : "")));
+      const bits = [a.built && `built ${a.built}`, a.idf && `ESP-IDF ${a.idf}`].filter(Boolean);
+      if (bits.length) box.append(h("small", {}, bits.join(" · ")));
+    }
+  }
+  if (p.note) box.append(h("small", {}, p.note));
+  if (p.used != null && p.size) box.append(h("div", { class: "vbar" }, h("i", { style: `width:${Math.min(100, p.used * 100 / p.size)}%` })));
+  if (p.settings) {
+    if (!p.settings.length) box.append(h("small", {}, "No saved settings."));
+    else {
+      const t = h("table", { class: "vtable" }); let open = p.settings.length <= 8;
+      const btn = h("button", { class: "ghost-btn slim", type: "button", onclick: () => { open = !open; t.hidden = !open; btn.textContent = open ? "Hide settings" : `Show ${p.settings.length} saved settings`; } },
+        open ? "Hide settings" : `Show ${p.settings.length} saved settings`);
+      p.settings.forEach(x => t.append(h("tr", {}, h("td", {}, `${x.namespace} / ${x.key}`), h("td", { class: x.secret ? "secret" : "" }, (x.secret ? "🔒 " : "") + String(x.value)),
+        h("td", {}, x.type + (x.size ? ` · ${x.size} B` : "")))));
+      t.hidden = !open; box.append(btn, t);
+      if (p.settings.some(x => x.secret)) box.append(h("small", {}, "🔒 Passwords and keys are hidden. The app never shows or saves them."));
+    }
+  }
+  if (p.group === "fs") {
+    const got = (S.boardFiles || {})[p.label];
+    if (p.format === "empty") box.append(h("small", {}, "Empty: no files yet."));
+    else if (p.format === "fat") box.append(h("small", {}, "FAT filesystem: the app can't list these files yet."));
+    else if (!got) box.append(h("button", { class: "solid-btn slim", type: "button", disabled: !!S.busy,
+      onclick: () => { $("#viewStatus").textContent = "Reading files…"; run(API.board_files(c.port, { label: p.label, offset: p.offset, size: p.size, subtype: p.subtype || 0 })); } },
+      `📂 Show files (reads ${sizeTxt(p.size)}, about ${Math.max(2, Math.round(p.size * 10 / (S.settings.baud || 460800) * 1.3))} s)`));
+    else box.append(renderFiles(got));
+  }
+  return box;
+}
+function renderFiles(got) {
+  const wrap = h("div", {});
+  if (!got.files.length) { wrap.append(h("small", {}, "No files.")); return wrap; }
+  const pre = h("pre", {}, "Pick a file to see what's in it."); const ul = h("ul", {});
+  got.files.forEach(f => ul.append(h("li", { onclick: ev => {
+    ul.querySelectorAll("li").forEach(li => li.classList.remove("on")); ev.currentTarget.classList.add("on");
+    pre.textContent = f.text != null ? f.text + (f.truncated ? "\n… (only the start is shown)" : "") : `Binary file, ${sizeTxt(f.size)}. Open the folder to use it.`; } },
+    "📄 " + f.path, h("span", {}, sizeTxt(f.size)))));
+  wrap.append(h("div", { class: "vfiles" }, ul, pre),
+    h("button", { class: "ghost-btn slim", type: "button", onclick: async () => { const r = await API.open_board_files(got.folder); if (r && r.ok === false) toast("Files", r.error, "err"); } }, "📁 Open a copy of these files"),
+    h("small", {}, `${got.files.length} file${got.files.length > 1 ? "s" : ""} · ${sizeTxt(got.files.reduce((n, f) => n + f.size, 0))} · ${got.format}`));
+  return wrap;
+}
+
+// ---- ESP-NOW link ----------------------------------------------------------------------
+function renderNow(it) {
+  const box = $("#padNow"); box.innerHTML = "";
+  const n = it && it.espnow; box.hidden = !n; if (!n) return;
+  const fp = k => k ? h("span", { class: "fp", title: `${k.name} in ${k.file}:${k.line}. This is a fingerprint, not the key: matching fingerprints mean matching keys.` }, k.fp) : h("span", { class: "warn" }, "none");
+  box.append(h("div", {}, h("b", {}, "📶 ESP-NOW link"), ` · channel ${n.channel || "?"}` + (n.tag ? ` · tag ${n.tag}` : "")),
+    h("div", {}, "🔐 PMK ", fp(n.pmk), "  LMK ", fp(n.lmk)));
+  if (n.paired.length) box.append(h("div", { class: "ok" }, "✓ Pairs with " + n.paired.map(p => p.name).join(", ")));
+  else if (n.pmk || n.lmk) box.append(h("div", { class: "warn" }, "No other project in your library has these keys."));
+  n.near.forEach(x => box.append(h("div", { class: "warn" }, `⚠ ${x.name}: different ${x.differs.join(", ")}, so they won't talk.`)));
+  n.warnings.forEach(w => box.append(h("div", { class: "warn" }, "⚠ " + w)));
+  const lines = h("pre", { hidden: true });
+  box.append(h("div", { class: "now-actions" },
+    n.editable ? h("button", { class: "solid-btn slim", type: "button", disabled: !!S.busy, onclick: () => openKeys(it) }, "🔗 Pair boards…") : null,
+    h("button", { class: "ghost-btn slim", type: "button", onclick: async ev => {
+      if (!lines.hidden) { lines.hidden = true; ev.target.textContent = "Show the lines"; return; }
+      const r = await API.espnow_lines(it.id); if (!r || !r.ok) { toast("ESP-NOW", (r && r.error) || "Couldn't read them.", "err"); return; }
+      lines.textContent = r.lines.map(l => `${l.file}:${l.line}   ${l.text}`).join("\n"); lines.hidden = false; ev.target.textContent = "Hide the lines"; } },
+      "Show the lines")), lines);
+}
+function openKeys(it) {
+  S.keysFor = it;
+  const all = S.items.filter(x => x.espnow && x.espnow.editable);
+  const partners = [it.id, ...it.espnow.paired.map(p => p.id), ...it.espnow.near.map(p => p.id)].filter((v, i, a) => a.indexOf(v) === i);
+  // boards plugged in now: one row each, with a project picker
+  const box = $("#pairBoards"); box.innerHTML = "";
+  const ports = espPorts();
+  if (ports.length < 2) box.append(h("div", { class: "pair-note" }, ports.length
+    ? `Only one board (${portName(ports[0])}) is plugged in. Plug in the other board too: pairing flashes them at the same time.`
+    : "No boards are plugged in. Plug in both boards to pair them."));
+  ports.forEach((port, i) => {
+    const dev = (S.devices || {})[port];
+    const sel = h("select", { "data-port": port }, h("option", { value: "" }, "— leave this board alone —"),
+      ...all.map(x => h("option", { value: x.id, selected: x.id === (partners[i] || partners[0]) }, `${x.icon || "📦"} ${x.name}`)));
+    box.append(h("div", { class: "pair-row" }, h("span", {}, "🔌"),
+      h("div", {}, h("b", {}, portName(port)), h("small", {}, dev ? `${dev.chip_label}${dev.mac ? " · " + dev.mac : ""}` : "not identified yet")), sel));
+  });
+  $("#pairGo").disabled = ports.length < 2;
+  // where the keys come from
+  const src = $("#keysSource"); src.innerHTML = "";
+  src.append(h("option", { value: "" }, "Make new random keys (safest)"));
+  S.items.filter(x => x.espnow && (x.espnow.pmk || x.espnow.lmk)).forEach(x =>
+    src.append(h("option", { value: x.id }, `Copy the keys in ${x.name} (${x.espnow.pmk ? x.espnow.pmk.fp : "—"}/${x.espnow.lmk ? x.espnow.lmk.fp : "—"})`)));
+  // keys-only list
+  const list = $("#keysList"); list.innerHTML = "";
+  all.forEach(x => list.append(h("label", {}, h("input", { type: "checkbox", value: x.id, checked: partners.includes(x.id) }), `${x.icon || "📦"} ${x.name}`,
+    h("small", {}, `channel ${x.espnow.channel || "?"} · ${x.espnow.pmk ? x.espnow.pmk.fp : "—"}/${x.espnow.lmk ? x.espnow.lmk.fp : "—"}`))));
+  const sel = $("#keysChan"); sel.innerHTML = "";
+  sel.append(h("option", { value: "keep" }, `Keep (${it.espnow.channel || "as in the code"})`));
+  for (let ch = 1; ch <= 13; ch++) sel.append(h("option", { value: ch }, `Channel ${ch}`));
+  $("#keysStatus").textContent = ""; $("#keysStatus").className = "wifi-status"; $("#keysGo").disabled = false;
+  $("#pairGo").textContent = "🔗 Pair and flash";
+  $("#keysModal").hidden = false;
+}
+async function pairBoards() {
+  if (S.busy === "Pairing") { API.cancel(); return; }
+  const pairs = [...$$("#pairBoards select")].filter(s => s.value).map(s => ({ port: s.dataset.port, item: s.value }));
+  const st = $("#keysStatus");
+  if (pairs.length < 2) { st.textContent = "Choose a project for at least two boards."; st.className = "wifi-status err"; return; }
+  const names = Object.fromEntries(S.items.map(i => [i.id, i.name]));
+  const source = $("#keysSource").value;
+  if (!confirm((source ? `Copy the keys in ${names[source]} into these projects and flash:` : "Make new keys and flash:") + "\n\n"
+    + pairs.map(p => `  ${portName(p.port)}  ←  ${names[p.item]}`).join("\n")
+    + "\n\nAny other board with different keys won't be able to talk to these.")) return;
+  setTerm("log");
+  const r = await run(API.espnow_pair(pairs, $("#keysChan").value, { baud: S.settings.baud, erase: false }, source || null));
+  if (r && r.ok === false) { st.textContent = "⚠ " + r.error; st.className = "wifi-status err"; }
+}
+async function makeKeys() {
+  const ids = [...$$("#keysList input:checked")].map(i => i.value);
+  if (!ids.length) { $("#keysStatus").textContent = "Tick at least one project."; return; }
+  if (ids.length === 1 && !$("#keysSource").value && !confirm("Only one project is ticked. Boards running other projects won't be able to talk to it until they get the same keys. Carry on?")) return;
+  $("#keysGo").disabled = true;
+  const r = await API.espnow_new_keys(ids, $("#keysChan").value, $("#keysSource").value || null);
+  if (!r || !r.ok) { $("#keysStatus").textContent = "⚠ " + ((r && r.error) || "Something went wrong."); $("#keysStatus").className = "wifi-status err"; $("#keysGo").disabled = false; return; }
+  $("#keysModal").hidden = true;
+  toast("🔑 Keys updated", `${r.changed.map(c => c.name).join(" and ")} now share fingerprint ${r.fp}. Flash every one of them again.`, "ok", 9000);
+  setTerm("log");
+}
+
 function openTools() { renderTools(); $("#toolsModal").hidden = false; }
 function closeTools() { $("#toolsModal").hidden = true; }
 function fmtBytes(txt) { const m = /^(\d+)\s*([KM])B/i.exec(txt || ""); return m ? (+m[1]) * (m[2].toUpperCase() === "M" ? 1048576 : 1024) : 0; }
@@ -496,7 +807,7 @@ function renderTools() {
   $("#resetNote").textContent = "Erases saved Wi-Fi passwords and preferences (the NVS partition) but keeps the program."
     + (!dev ? "" : nvs && nvs.length ? ` ${nvs.map(p => `${p.label} · ${Math.round(p.size / 1024)} KB`).join(", ")}.`
       : dev.checking ? " Checking the board…" : " No settings partition found on this board.");
-  $("#tBackup").disabled = !can; $("#tWipe").disabled = !can;
+  $("#tBackup").disabled = !can; $("#tWipe").disabled = !can; $("#tRam").disabled = !can; $("#tView").disabled = !can;
   $("#tReset").disabled = !can || !(nvs && nvs.length);
 }
 function openUpload() { $("#uploadModal").hidden = false; }
@@ -551,7 +862,57 @@ function log(text, level = "info") {
   if (stick) scr.scrollTop = scr.scrollHeight;
 }
 const logSys = t => log(t, "sys");
+/* ------------------------------------------------------------------ serial plotter */
+const PLOT = { series: new Map(), buf: "", n: 0, paused: false, queued: false, MAX: 400 };
+const PLOT_COLORS = ["#29f6ff", "#ff4fd8", "#b6ff3b", "#ffd93d", "#a78bfa", "#ff8a3d", "#5cf2a5", "#ff6b81"];
+function plotFeed(text) {
+  if (PLOT.paused) return;
+  PLOT.buf += text;
+  const re = /\r?\n|\r/g; let m, last = 0;
+  while ((m = re.exec(PLOT.buf))) { plotLine(PLOT.buf.slice(last, m.index)); last = m.index + m[0].length; }
+  PLOT.buf = PLOT.buf.slice(last); if (PLOT.buf.length > 4000) PLOT.buf = "";
+}
+function plotLine(line) {
+  line = line.trim(); if (!line || line.length > 300) return;
+  let vals = [];
+  const pairs = [...line.matchAll(/([A-Za-z_][\w%°/.-]*(?: [A-Za-z_][\w%°/.-]*)?)\s*[:=]\s*(-?\d+(?:\.\d+)?(?:[eE]-?\d+)?)/g)];
+  if (pairs.length) vals = pairs.map(p => [p[1], +p[2]]);
+  else if (/^[-+\d.eE\s,;\t]+$/.test(line)) vals = (line.match(/-?\d+(?:\.\d+)?(?:[eE]-?\d+)?/g) || []).map((v, i) => [`value ${i + 1}`, +v]);
+  if (!vals.length || vals.length > 8) return;
+  PLOT.n++;
+  for (const [k, v] of vals) {
+    if (!Number.isFinite(v)) continue;
+    if (!PLOT.series.has(k)) { if (PLOT.series.size >= 8) continue; PLOT.series.set(k, { pts: [], color: PLOT_COLORS[PLOT.series.size] }); }
+    const s = PLOT.series.get(k); s.pts.push([PLOT.n, v]); if (s.pts.length > PLOT.MAX) s.pts.shift();
+  }
+  if (!PLOT.queued) { PLOT.queued = true; requestAnimationFrame(drawPlot); }
+}
+function drawPlot() {
+  PLOT.queued = false;
+  $("#plotCount").textContent = PLOT.series.size ? PLOT.series.size : "";
+  $("#plotEmpty").hidden = PLOT.series.size > 0;
+  if (S.term !== "plot") return;
+  const cv = $("#plotCanvas"), box = cv.parentElement, dpr = window.devicePixelRatio || 1;
+  const W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px"; }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const all = [...PLOT.series.values()].flatMap(s => s.pts); if (!all.length) return;
+  const x1 = PLOT.n, x0 = Math.max(1, x1 - PLOT.MAX + 1);
+  let lo = Math.min(...all.map(p => p[1])), hi = Math.max(...all.map(p => p[1]));
+  if (hi === lo) { hi += 1; lo -= 1; } const pad = (hi - lo) * .08; hi += pad; lo -= pad;
+  const L = 52, R = 10, T = 30, B = 14, X = x => L + (x - x0) / Math.max(1, x1 - x0) * (W - L - R), Y = y => T + (hi - y) / (hi - lo) * (H - T - B);
+  g.font = "10px " + getComputedStyle(document.body).getPropertyValue("--mono"); g.fillStyle = "rgba(255,255,255,.45)"; g.strokeStyle = "rgba(255,255,255,.07)"; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, y = Y(v); g.beginPath(); g.moveTo(L, y); g.lineTo(W - R, y); g.stroke();
+    g.fillText(Math.abs(v) >= 1000 ? v.toExponential(1) : +v.toFixed(Math.abs(hi - lo) < 10 ? 2 : 1), 4, y + 3); }
+  for (const s of PLOT.series.values()) {
+    if (!s.pts.length) continue; g.strokeStyle = s.color; g.lineWidth = 1.8; g.beginPath();
+    s.pts.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.stroke();
+  }
+  const leg = $("#plotLegend"); leg.innerHTML = "";
+  for (const [k, s] of PLOT.series) leg.append(h("span", { style: `--c:${s.color}` }, h("i", {}), k, h("b", {}, s.pts.length ? String(+s.pts[s.pts.length - 1][1].toFixed(3)) : "")));
+}
 function serialWrite(text) {
+  plotFeed(text);
   const scr = $("#serialScreen"); const stick = scr.scrollTop + scr.clientHeight >= scr.scrollHeight - 30;
   scr.append(document.createTextNode(text));
   if (scr.textContent.length > 300000) scr.textContent = scr.textContent.slice(-200000);
@@ -561,7 +922,9 @@ function serialSys(t) { const scr = $("#serialScreen"); scr.append(h("div", { cl
 function setTerm(which) {
   S.term = which;
   $$(".term-tabs > button").forEach(b => b.classList.toggle("on", b.dataset.term === which));
-  $("#logScreen").hidden = which !== "log"; $("#serialScreen").hidden = which !== "serial"; $("#serialForm").hidden = which !== "serial";
+  $("#logScreen").hidden = which !== "log"; $("#serialScreen").hidden = which !== "serial";
+  $("#serialForm").hidden = which !== "serial" && which !== "plot"; $("#plotScreen").hidden = which !== "plot";
+  if (which === "plot") requestAnimationFrame(drawPlot);
 }
 
 /* ------------------------------------------------------------------ toasts + confetti */
@@ -615,12 +978,55 @@ function bindUI() {
   $("#toolsDone").addEventListener("click", closeTools);
   $("#toolsModal").addEventListener("click", e => { if (e.target.id === "toolsModal") closeTools(); });
   $("#tBackup").addEventListener("click", () => { closeTools(); setTerm("log"); run(API.backup(S.port)); });
+  $("#viewBtn").addEventListener("click", openView);
+  $("#tView").addEventListener("click", () => { closeTools(); openView(); });
+  $("#viewClose").addEventListener("click", closeView);
+  $("#viewAgain").addEventListener("click", () => { S.boardFiles = {}; readContents(); });
+  $("#viewModal").addEventListener("click", e => { if (e.target.id === "viewModal") closeView(); });
+  $("#keysClose").addEventListener("click", () => { $("#keysModal").hidden = true; });
+  $("#keysGo").addEventListener("click", makeKeys);
+  $("#pairGo").addEventListener("click", pairBoards);
+  $("#keysModal").addEventListener("click", e => { if (e.target.id === "keysModal") $("#keysModal").hidden = true; });
+  $("#tRam").addEventListener("click", async () => { const r = await API.run_from_ram(S.port); if (r && r.cancelled) return; closeTools(); setTerm("log"); run(Promise.resolve(r)); });
   $("#tReset").addEventListener("click", () => {
     if (confirm(`Reset the saved settings on the board at ${S.port}? Saved Wi-Fi passwords and preferences are erased; the program stays.`)) {
       closeTools(); setTerm("log"); run(API.reset_settings(S.port));
     }
   });
   $("#tWipe").addEventListener("click", () => { closeTools(); wipeBoard(); });
+  $("#tWifi").addEventListener("click", () => { closeTools(); const d = currentDevice(); openWifi(S.port, d && d.current && d.current.label); });
+  $("#wifiSkip").addEventListener("click", closeWifi);
+  $("#otaBtn").addEventListener("click", openOta);
+  $("#plotPause").addEventListener("click", e => { PLOT.paused = !PLOT.paused; e.currentTarget.textContent = PLOT.paused ? "▶ Resume" : "⏸ Pause"; });
+  $("#plotClear").addEventListener("click", () => { PLOT.series.clear(); PLOT.n = 0; drawPlot(); $("#plotLegend").innerHTML = ""; });
+  window.addEventListener("resize", () => { if (S.term === "plot") requestAnimationFrame(drawPlot); });
+  $("#otaClose").addEventListener("click", closeOta);
+  $("#otaRescan").addEventListener("click", () => { if (!S.busy) run(API.ota_scan()); });
+  $("#otaModal").addEventListener("click", e => { if (e.target.id === "otaModal") closeOta(); });
+  $("#otaForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (S.busy) { if (S.busy === "Wi-Fi flash") API.cancel(); return; }
+    const it = selectedItem(); if (!it) return;
+    const ip = $("#otaIp").value.trim(); if (!ip) { $("#otaIp").focus(); return; }
+    let options = {};
+    try { options = collectOptions(it); } catch (err) { $("#otaStatus").textContent = "⚠ " + err.message; return; }
+    const t = S.otaTarget && S.otaTarget.ip === ip ? S.otaTarget : {};
+    setTerm("log");
+    run(API.ota_flash(it.id, { ip, name: t.name, port: t.port, chip: $("#otaChip").value, method: $("#otaMethod").value,
+      password: $("#otaPass").value }, { options }));
+  });
+  $("#wifiRescan").addEventListener("click", () => { if (!S.busy) run(API.wifi_scan(S.wifiPort)); });
+  $("#wifiShow").addEventListener("click", () => { const i = $("#wifiPass"); i.type = i.type === "password" ? "text" : "password"; });
+  $("#wifiModal").addEventListener("click", e => { if (e.target.id === "wifiModal") closeWifi(); });
+  $("#wifiForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    if ($("#wifiGo").textContent === "Done") { S.wifiConnected = false; closeWifi(); return; }
+    if (S.busy) return;
+    const ssid = $("#wifiSsid").value.trim(); if (!ssid) { $("#wifiSsid").focus(); return; }
+    $("#wifiGo").disabled = true;
+    const r = await run(API.wifi_setup(S.wifiPort, ssid, $("#wifiPass").value));
+    if (r && r.ok === false) $("#wifiGo").disabled = false;
+  });
   const wipeBoard = () => {
     if (!S.port) return;
     if (confirm(`Erase EVERYTHING on the board at ${S.port}? Its current firmware and saved settings will be gone.`)) { setTerm("log"); run(API.erase(S.port)); }
@@ -642,6 +1048,14 @@ function bindUI() {
   // uploads
   $("#uploadBtn").addEventListener("click", openUpload);
   $("#upFiles").addEventListener("click", () => pickUpload(false));
+  $("#linkForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (S.busy) { if ($("#linkGo").textContent === "Cancel") await API.cancel(); return; }
+    const url = $("#linkInput").value.trim(); if (!url) { $("#linkInput").focus(); return; }
+    $("#linkStatus").textContent = "Starting…"; $("#linkStatus").className = "";
+    const r = await run(API.import_link(url));
+    if (r && r.ok === false) $("#linkStatus").textContent = "";
+  });
   $("#upFolder").addEventListener("click", () => pickUpload(true));
   $("#upOpenFolder").addEventListener("click", () => API.open_folder("library"));
   $("#upDone").addEventListener("click", closeUpload);
@@ -650,7 +1064,9 @@ function bindUI() {
   bindDragDrop();
   document.addEventListener("keydown", e => {
     if (e.key === "Escape") {
-      if (!$("#toolsModal").hidden) closeTools();
+      if (!$("#otaModal").hidden) closeOta();
+      else if (!$("#wifiModal").hidden) closeWifi();
+      else if (!$("#toolsModal").hidden) closeTools();
       else if (!$("#uploadModal").hidden) closeUpload();
       else if (S.selected && !S.busy && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) select(null);
       else if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) document.activeElement.blur();
@@ -690,6 +1106,11 @@ function makeDemoApi() {
       const pyIds = ["python-blink", "python-web-switch", "python-climate"];
       const mpChips = Object.keys((catalog.firmware.find(f => f.id === "micropython") || { builds: {} }).builds);
       const pyMetas = await Promise.all(pyIds.map(id => fetch(`../examples/micropython/${id}/package.json`).then(r => r.ok ? r.json() : null).catch(() => null)));
+      const now = (other, near) => ({ channel: 6, tag: "R433", pmk: { name: "PROJECT_PMK", file: "settings.py", line: 72, fp: "EDB51C" }, lmk: { name: "PROJECT_LMK", file: "settings.py", line: 73, fp: near ? "19F0C2" : "8ACF98" },
+        warnings: [], paired: near ? [] : [{ id: "pkg:" + other.toLowerCase().replace(" ", "-"), name: other }], near: near ? [{ id: "pkg:x", name: "Old Sender", differs: ["LMK"] }] : [], editable: true });
+      sketches.push({ id: "pkg:receiver-board", source: "python", kind: "micropython", name: "Receiver Board", icon: "🐍", category: "My Python", tagline: "MicroPython · 8 files", description: "Your own MicroPython project.", chips: mpChips, cached: [], options: [], libraries: [], removable: true, espnow: now("Transmitter Board") },
+        { id: "pkg:transmitter-board", source: "python", kind: "micropython", name: "Transmitter Board", icon: "🐍", category: "My Python", tagline: "MicroPython · 8 files", description: "Your own MicroPython project.", chips: mpChips, cached: [], options: [], libraries: [], removable: true, espnow: now("Receiver Board") },
+        { id: "pkg:old-sender", source: "sketch", kind: "sketch", name: "Old Sender", icon: "🧪", category: "Arduino Sketch", tagline: "", description: "An older sender sketch.", chips: [], cached: [], options: [], libraries: [], removable: true, espnow: Object.assign(now("", true), { channel: 1, warnings: ["PMK_KEY_STR is a well-known example key. Anyone could use it - make new keys."] }) });
       pyMetas.forEach((m, i) => m && sketches.push({ id: "pkg:" + pyIds[i], source: "python", name: m.name, icon: m.icon, category: m.category, tagline: m.tagline, description: m.description, chips: mpChips, cached: [], options: m.options || [], libraries: [] }));
       const items = catalog.firmware.map(f => ({ id: "fw:" + f.id, source: "firmware", name: f.name, icon: f.icon, category: f.category, tagline: f.tagline, description: f.description, homepage: f.homepage, chips: Object.keys(f.builds), cached: f.id === "tasmota" ? ["esp32s3"] : [], erase: f.erase, options: [], libraries: [] }));
       setTimeout(() => { push({ type: "ports", ports: [{ device: "COM7", description: "USB-Enhanced-SERIAL CH9102", likely: true, bridge: "CH340 / CH9102", native_usb: false }, { device: "COM1", description: "Communications Port", likely: false, bridge: "Built-in / unknown" }], devices: {}, appeared: ["COM7"] }); push({ type: "device", port: "COM7", state: "probing" }); }, 900);
@@ -701,13 +1122,15 @@ function makeDemoApi() {
       setTimeout(() => push({ ...dev, checking: true, current: null, suggestions: [{ id: "fw:micropython", kind: "pick", name: "MicroPython", reason: "Write programs in Python, straight over USB" }, ...picks] }), 2000);
       setTimeout(() => push({ ...dev, checking: false, current: { name: "MicroPython", id: "micropython", version: "v1.24.1", label: "MicroPython v1.24.1", empty: false },
         suggestions: [{ id: "fw:micropython", kind: "update", name: "MicroPython", reason: "MicroPython v1.24.1 is on it now. Flash the latest version" }, ...picks] }), 2700);
-      return { items: [...items, ...sketches], libraries: catalog.libraries, ports: [], devices: {}, settings: { baud: 460800, auto_identify: true, auto_monitor: true, monitor_baud: 115200, sketch_options: {} }, chips: { esp32: "ESP32", esp32s2: "ESP32-S2", esp32s3: "ESP32-S3", esp32c3: "ESP32-C3", esp32c6: "ESP32-C6", esp32h2: "ESP32-H2" }, busy: null };
+      return { items: [...items, ...sketches], libraries: catalog.libraries, ports: [], devices: {}, settings: { baud: 460800, auto_identify: true, auto_monitor: true, monitor_baud: 115200, sketch_options: {} }, chips: { esp32: "ESP32", esp32s2: "ESP32-S2", esp32s3: "ESP32-S3", esp32c2: "ESP32-C2", esp32c3: "ESP32-C3", esp32c5: "ESP32-C5", esp32c6: "ESP32-C6", esp32c61: "ESP32-C61", esp32h2: "ESP32-H2", esp32p4: "ESP32-P4", esp8266: "ESP8266" }, busy: null };
     },
     async poll() { return q.splice(0); },
     async items() { return null; },
     async library_state() { return { cli: true, installed: { "Adafruit NeoPixel": "1.12.3", "Adafruit GFX Library": "1.12.1" }, uploaded: [{ name: "ArduinoJson", folder: "ArduinoJson", version: "7.2.0", description: "A simple and efficient JSON library for embedded C++.", category: "Uploaded", uploaded: true }] }; },
     async save_settings(p) { return Object.assign(S.settings, p); },
     async identify() { return { ok: true }; },
+    async run_from_ram() { return { ok: false, cancelled: true }; },
+    async upload_many(id, ports, o) { return this.upload(id, ports[0], o); },
     async upload(id) {
       let p = 0;
       push({ type: "job", job: "Upload", stage: "connect", text: "Connecting to COM7…", progress: null });
@@ -722,6 +1145,77 @@ function makeDemoApi() {
     async setup_toolchain() { return { ok: true }; }, async install_library() { return { ok: true }; }, async uninstall_library() { return { ok: true }; },
     async monitor_start() { return { ok: true }; }, async monitor_stop() { return { ok: true }; }, async monitor_send() { },
     __demo: true,
+    async board_contents(port) {
+      push({ type: "job", job: "Board contents", stage: "read", text: "Reading nvs...", progress: null });
+      setTimeout(() => {
+        push({ type: "board_contents", port, chip: "esp32", chip_label: "ESP32", flash: "4MB", flash_size: 0x400000, time: "22:51:07", notes: [],
+          bootloader: { offset: 0x1000, size: 0x7000, used: 22864 },
+          partitions: [
+            { label: "nvs", type: 1, subtype: 2, offset: 0x9000, size: 0x6000, group: "nvs", title: "Saved settings", note: "Wi-Fi details and preferences (NVS)", used: 12288, settings: [
+              { namespace: "nvs.net80211", key: "sta.ssid", type: "Wi-Fi name", value: "Hammers", secret: false },
+              { namespace: "nvs.net80211", key: "sta.pswd", type: "data", value: "hidden (12 characters)", secret: true },
+              { namespace: "relay", key: "peer", type: "data", value: "24 6f 28 aa bb cc", secret: false, size: 6 },
+              { namespace: "relay", key: "boots", type: "u32", value: 42, secret: false }] },
+            { label: "phy_init", type: 1, subtype: 1, offset: 0xf000, size: 0x1000, group: "other", title: "Radio calibration", note: "Wi-Fi / Bluetooth calibration data" },
+            { label: "factory", type: 0, subtype: 0, offset: 0x10000, size: 0x1f0000, group: "app", title: "Program", note: "Factory program slot", used: 1729104, running: true,
+              app: { label: "MicroPython v1.29.0", built: "Aug 24 2026 13:59:05", idf: "v5.5.2", empty: false } },
+            { label: "(after partitions)", type: 1, subtype: 0, offset: 0x200000, size: 0x200000, group: "fs", title: "Files", note: "MicroPython filesystem in the space after the partitions", format: "littlefs", virtual: true }] });
+        push({ type: "job", job: "Board contents", stage: "done", text: "4 partitions · 1 program · 4 saved settings", progress: 100 });
+      }, 700);
+      return { ok: true };
+    },
+    async board_files(port, r) {
+      [20, 60, 100].forEach((pc, i) => setTimeout(() => push({ type: "job", job: "Board files", stage: pc < 100 ? "read" : "done", text: pc < 100 ? `Reading files from ${r.label} · ${pc * 20} / 2048 KB` : "3 files in " + r.label, progress: pc }), 300 * (i + 1)));
+      setTimeout(() => push({ type: "board_files", port, label: r.label, format: "littlefs", folder: "demo", files: [
+        { path: "main.py", size: 5321, text: "import settings\nfrom bridge_link import BridgeLink\n\nlink = BridgeLink(...)\n" },
+        { path: "settings.py", size: 6022, text: "WIFI_CHANNEL = 6\nPROJECT_TAG = b\"R433\"\n# keys hidden in the demo\n" },
+        { path: "peer.bin", size: 6 }] }), 950);
+      return { ok: true };
+    },
+    async open_board_files() { return { ok: true }; },
+    async espnow_lines() { return { ok: true, lines: [{ file: "settings.py", line: 70, text: "WIFI_CHANNEL = 6" }, { file: "settings.py", line: 71, text: 'PROJECT_TAG = b"R433"' }, { file: "settings.py", line: 72, text: 'PROJECT_PMK = b"\\x..demo.."' }] }; },
+    async espnow_pair(pairs) {
+      const steps = [["connect", "Checking board 1 of 2...", null], ["connect", "Checking board 2 of 2...", null], ["flash", "Board 1 · copying files", 40], ["flash", "Board 2 · copying files", 80]];
+      steps.forEach((st, i) => setTimeout(() => push({ type: "job", job: "Pairing", stage: st[0], text: st[1], progress: st[2] }), 350 * (i + 1)));
+      setTimeout(() => push({ type: "job", job: "Pairing", stage: "done", text: `Paired ${pairs.length} boards with new keys`, progress: 100 }), 1900);
+      return { ok: true };
+    },
+    async espnow_new_keys(ids) {
+      push({ type: "log", text: "🔑 New ESP-NOW keys written into Receiver Board and Transmitter Board.", level: "success" });
+      return { ok: true, changed: ids.map(i => ({ name: i.replace("pkg:", "") })), fp: "A3C283" };
+    },
+    async ota_scan() {
+      setTimeout(() => push({ type: "job", job: "Wi-Fi flash", stage: "connect", text: "Looking for boards on your network...", progress: null }), 100);
+      setTimeout(() => { push({ type: "ota_devices", devices: [
+        { name: "wled-kitchen", ip: "192.168.1.57", port: 80, kind: "wled", method: "http", chip: "esp32" },
+        { name: "garden-sensor", ip: "192.168.1.60", port: 3232, kind: "arduino", method: "espota", chip: "esp32s3" },
+        { name: "tasmota-plug-4F21", ip: "192.168.1.71", port: 80, kind: "http", method: "tasmota", chip: null }] });
+        push({ type: "job", job: "Wi-Fi flash", stage: "done", text: "Found 3 boards on the network", progress: 100 }); }, 900);
+      return { ok: true };
+    },
+    async ota_flash(id, t) {
+      [10, 45, 80, 100].forEach((p, i) => setTimeout(() => push({ type: "job", job: "Wi-Fi flash", stage: p < 100 ? "flash" : "done",
+        text: p < 100 ? `Sending over Wi-Fi · ${p * 12} / 1200 KB` : `Sent to ${t.name || t.ip}`, progress: p }), 400 * (i + 1)));
+      return { ok: true };
+    },
+    async wifi_scan(port) {
+      setTimeout(() => push({ type: "job", job: "Wi-Fi setup", stage: "connect", text: "Looking for Wi-Fi networks...", progress: null }), 200);
+      setTimeout(() => { push({ type: "improv", port, info: { firmware: "WLED", version: "16.0.1" }, networks: [{ ssid: "MyHomeWiFi", rssi: -48, secure: true }, { ssid: "Garage-IoT", rssi: -63, secure: true }, { ssid: "Neighbours 2.4G", rssi: -81, secure: true }, { ssid: "CoffeeShop Guest", rssi: -85, secure: false }] });
+        push({ type: "job", job: "Wi-Fi setup", stage: "done", text: "Found 4 Wi-Fi networks", progress: 100 }); }, 900);
+      return { ok: true };
+    },
+    async wifi_setup(port, ssid) {
+      setTimeout(() => push({ type: "job", job: "Wi-Fi setup", stage: "connect", text: `Connecting the board to ${ssid}...`, progress: null }), 200);
+      setTimeout(() => { push({ type: "improv", port, connected: true, ssid, urls: ["http://192.168.1.57"] });
+        push({ type: "job", job: "Wi-Fi setup", stage: "done", text: `Connected to ${ssid} · http://192.168.1.57`, progress: 100 }); }, 1500);
+      return { ok: true };
+    },
+    async import_link(url) {
+      const steps = [["download", "Looking at the link...", null], ["download", "Downloading manifest.json · 0.0 MB", 100], ["done", "Imported 1 item from the link", 100]];
+      steps.forEach((s, i) => setTimeout(() => push({ type: "job", job: "Import link", stage: s[0], text: s[1], progress: s[2] }), 400 * (i + 1)));
+      setTimeout(() => push({ type: "uploaded", results: [{ status: "added", kind: "firmware", name: "ESPHome 26.9.2", where: "library/firmware/esphome-26-9-2", detail: "install manifest v26.9.2 · ESP32, ESP32-S3, ESP32-C3", id: null }] }), 1300);
+      return { ok: true };
+    },
     async pick_upload() { return this.upload_files(["weather-station.ino", "tasmota32s3.factory.bin", "ArduinoJson-7.2.0.zip", "notes.txt"]); },
     async upload_files() {
       setTimeout(() => push({ type: "uploaded", results: [

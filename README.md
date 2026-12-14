@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Plug in a board · pick something · hit FLASH IT.</b><br>
-  A desktop app that puts firmware, Arduino sketches and libraries on ESP32 boards, with no command line needed.
+  A desktop app that puts firmware, Arduino / PlatformIO / ESPHome projects and Python, JavaScript or Lua scripts on ESP32 boards, over USB or Wi-Fi, with no command line needed.
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
   <img alt="macOS" src="https://img.shields.io/badge/macOS-12%2B-999999">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-Ubuntu%20%C2%B7%20Debian%20%C2%B7%20Fedora%20%C2%B7%20Arch-FCC624">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB">
-  <img alt="Chips" src="https://img.shields.io/badge/ESP32-classic%20%C2%B7%20S2%20%C2%B7%20S3%20%C2%B7%20C3%20%C2%B7%20C6%20%C2%B7%20H2-E7352C">
+  <img alt="Chips" src="https://img.shields.io/badge/ESP32-classic%20%C2%B7%20S2%20%C2%B7%20S3%20%C2%B7%20C2%20%C2%B7%20C3%20%C2%B7%20C5%20%C2%B7%20C6%20%C2%B7%20H2%20%C2%B7%20P4%20%C2%B7%20ESP8266-E7352C">
   <img alt="esptool" src="https://img.shields.io/badge/esptool-v4%20%26%20v5-555">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-b6ff3b"></a>
 </p>
@@ -36,16 +36,24 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
 | 🔌 **Detects boards automatically** | Watches USB for CP210x, CH340/CH9102, FTDI, PL2303 and Espressif native-USB boards, then reads the chip type, MAC address, flash size and PSRAM with esptool. |
 | 🧠 **Knows which chip it is** | ESP32, S2, S3, C2, C3, C5, C6, C61, H2, P4 and ESP8266. Every card shows the chips it supports. Firmware for the wrong chip is dimmed and can't be flashed. The correct build and flash address are picked for you. |
 | ★ **Suggests what to flash** | Reads what's already on the board (e.g. *MicroPython v1.24.1*, Tasmota, ESPHome, WLED, an Arduino sketch, or empty) and recommends the best firmware for that chip, flash size and PSRAM. |
-| 📦 **Built-in firmware database** | MicroPython plus 7 flavours of Tasmota, downloaded from the official servers when you need them and kept for offline use. |
+| 📦 **Built-in firmware database** | MicroPython, CircuitPython, Espruino, WLED, ESPHome, OpenMQTTGateway, ESP-AT and 7 flavours of Tasmota, downloaded from the official servers when you need them and kept for offline use. Newer releases are picked up automatically. |
+| 🔗 **Install from a link** | Paste a GitHub repo or release, an ESP Web Tools install page, a `manifest.json` or a direct `.bin` link, and the app fetches the right files for your chip. |
+| 📶 **Wi-Fi setup over USB** | After flashing WLED, ESPHome or other firmware that supports [Improv](https://www.improv-wifi.com/), the app lists nearby networks and sends your Wi-Fi details to the board. No hotspot dance. |
+| 📡 **Flash over Wi-Fi** | Finds boards on your network and updates them without a cable: ArduinoOTA, the web updater in WLED / Tasmota / many sketches, and ESPHome's own OTA. |
 | 🧪 **10 ready-to-use Arduino sketches** | Compiled for *your* board when you flash, with settings like Wi-Fi name or LED pin filled in through a form. No IDE needed. |
-| 🐍 **MicroPython projects** | Three ready-made Python examples, plus your own `.py` scripts and project folders. Flashing copies the files onto the board, and installs MicroPython first if it isn't there yet. |
+| 🐍 **Scripts in four languages** | MicroPython and CircuitPython (`code.py`), Espruino JavaScript and NodeMCU Lua. Flashing copies the files onto the board, and installs the right firmware first if it isn't there yet. |
+| 🏡 **ESPHome and PlatformIO projects** | Drop in an ESPHome `.yaml` or a `platformio.ini` project. `!secret` values become form fields, PlatformIO environments become a menu, and the app builds and flashes it for your chip. |
+| 🗂️ **Data folders** | A sketch's `data/` folder (web pages, config files) is packed into a LittleFS image and flashed with the program. |
 | ⤒ **Upload & auto-sort** | Drop in `.bin` files, `.ino` sketches, `.py` scripts, `.zip` archives, Arduino libraries or whole project folders. The app works out what each one is and files it in the right folder. |
 | 💻 **Windows, macOS and Linux** | Same app and look everywhere. Download a ready-made app from Releases, or run from source with a one-click launcher. |
 | 📚 **Library manager** | 49 popular Arduino libraries to install with one click. When a sketch is missing one, it's installed automatically. |
 | 🧰 **Board tools** | **Back up** a board's whole flash so you can put it back exactly as it was, **reset saved settings** (Wi-Fi passwords, preferences) without touching the program, see whether **flash encryption / secure boot** are on, or **wipe** it. |
 | ✓ **Verified writes** | Every flash is read back and checked against the file (MD5), and the app tells you it matched. |
-| 🖥️ **Serial monitor** | Opens after flashing so you can watch the board boot, and has an input box for the MicroPython REPL or AT commands. |
-| 🩺 **Errors explained** | Common failures come with a plain-English fix, such as *"hold the BOOT button"* or *"close Arduino IDE, it's using the port"*. |
+| 🖥️ **Serial monitor and plotter** | Opens after flashing so you can watch the board boot, and has an input box for the REPL or AT commands. The **PLOT** tab graphs numbers the board prints (`temp:21.5,hum:40` or plain columns), like Arduino's Serial Plotter. |
+| 🔍 **See what's on a board** | The 🔍 button next to the port shows a map of the board's flash: each program with its name, version, build date and how full its slot is, which one is running, the saved settings (passwords and keys hidden), and the files in LittleFS or SPIFFS, which you can preview or copy off. Read-only, over one connection, in a few seconds. |
+| 🔗 **ESP-NOW pairing** | Projects that talk board-to-board over ESP-NOW are scanned for their channel, tag and keys (PMK / LMK). The app shows which projects pair with each other and warns about example or guessable keys. **Pair boards** flashes every plugged-in board with its own project (a transmitter and a receiver, say) after writing the same new random keys into each one. |
+| 🔁 **Many boards at once** | With several boards plugged in, tick *Flash all connected boards* to put the same thing on every one. |
+| 🩺 **Errors explained** | Common failures come with a plain-English fix, such as *"hold the BOOT button"* or *"close Arduino IDE, it's using the port"*. On Windows, a board whose USB chip has no driver is spotted and you get a link to the right driver. |
 
 ## Screenshots
 
@@ -93,7 +101,7 @@ Add `--debug` to open the web inspector, or `--self-test` to check that everythi
 
 > **Linux:** to use serial ports your user must be in the `dialout` group (`uucp` on Arch). Run `sudo usermod -aG dialout $USER` once, then log out and back in. The app tells you if this is missing.
 
-> **Sketches and libraries** need the Arduino toolchain. Click **Set up now** in the Sketches tab. This is a one-time download of about 1.5–2 GB (needs about 4 GB of free space), after which everything works offline. If you already have Arduino IDE 2, its built-in `arduino-cli` is used.
+> **Sketches and libraries** need the Arduino toolchain. Click **Set up now** in the Projects tab. This is a one-time download of about 1.5–2 GB (needs about 4 GB of free space), after which everything works offline. If you already have Arduino IDE 2, its built-in `arduino-cli` is used.
 
 ## What's in the box
 
@@ -104,6 +112,12 @@ Add `--debug` to open the web inspector, or `--self-test` to check that everythi
 | **MicroPython** | ESP32, S2, S3, C2, C3, C5, C6, H2, P4, ESP8266 | The latest release, found by reading micropython.org. Correct offset for each chip (0x1000, 0x2000 or 0x0). |
 | **Tasmota** | ESP32, S2, S3, C2, C3, C5, C6, C61, P4, ESP8266 | Smart-home firmware: Home Assistant, MQTT, Alexa. |
 | Tasmota Bluetooth · Webcam · Display · LVGL · IR · Solo1 | ESP32 (classic) | Variants with extra drivers. |
+| **WLED** | ESP32, S2, S3, C3, ESP8266 | LED strip controller with effects and a phone app. Latest GitHub release; the bootloader is matched to your board's flash size. Wi-Fi setup over USB afterwards. |
+| **ESPHome** | ESP32, S2, S3, C2, C3, C5, C6, C61, ESP8266 | The ESPHome starter firmware, ready to be adopted by Home Assistant. Wi-Fi setup over USB afterwards. |
+| **OpenMQTTGateway** | ESP32, S3, C3 | Bluetooth sensors to MQTT. Wi-Fi setup over USB afterwards. |
+| **CircuitPython** | ESP32, S2, S3, C3, C6, H2, P4 | Adafruit's Python. Latest stable release for an Espressif dev board of each chip. |
+| **Espruino** | ESP32, S3, C3, ESP8266 | JavaScript on the chip. |
+| **ESP-AT** | ESP32, S2, C2, C3, C6 | Espressif's AT-command firmware, for using the board as a Wi-Fi modem. AT commands use the UART pins, not USB. About 30 MB download. |
 
 ### Arduino sketches (compiled for your chip)
 
@@ -131,6 +145,33 @@ Add `--debug` to open the web inspector, or `--self-test` to check that everythi
 Flashing a Python project checks whether the board is running MicroPython, installs it first if not, then copies the files with [`mpremote`](https://docs.micropython.org/en/latest/reference/mpremote.html) and restarts the board. The settings form becomes a `config.py` file on the board.
 
 Every Arduino sketch has been compile-tested against **ESP32 Arduino core 4.0.0** for ESP32, S2, S3, C3, C6 and H2: 56 builds, 0 failures. Chips without the radio a sketch needs are skipped (Wi-Fi on H2, Bluetooth on S2). The Bluetooth scanner supports both the new core 4.x BLE API and the older 3.x one.
+
+### Projects and scripts you can upload
+
+| Type | Recognised by | What happens when you flash |
+|---|---|---|
+| **ESPHome** | a `.yaml` with an `esphome:` block | Copies the yaml, its `!include` files and `secrets.yaml`. Every `!secret` becomes a form field (passwords hidden). Built with ESPHome, then flashed. Wi-Fi setup is offered if `improv_serial` is on. |
+| **PlatformIO** | `platformio.ini` | ESP environments become a menu (non-ESP ones are left out). Built with PlatformIO using its own flash layout; the `data/` folder can be uploaded too. |
+| **CircuitPython** | `code.py` | Copied to the CIRCUITPY drive if the board shows one, otherwise over serial. CircuitPython is installed first if needed. |
+| **Espruino** | `.js` files (not a website) | Saved to the board's storage so it runs at power-up. |
+| **NodeMCU Lua** | `.lua` files | Copied over the Lua prompt; an `init.lua` can be added to start your script at power-up. |
+
+ESPHome and PlatformIO need one extra download the first time you build one (the app sets up its own copy of both in `tools/pyenv`, about 200 MB, plus the chip toolchains). On Windows the toolchains and build folders go in `%USERPROFILE%\.esp32flasher`, because the compilers fail on long paths.
+
+## Over Wi-Fi
+
+**📶 Set up Wi-Fi** (in Board tools, and offered after flashing firmware that supports it) talks [Improv Serial](https://www.improv-wifi.com/serial/) over USB: it lists the networks the board can see, sends the one you pick with its password, and shows the board's web address once it's connected. The password is sent to the board only; the app never saves it.
+
+**📡 Flash over Wi-Fi…** (under the selected card) looks for boards with mDNS (`_arduino._tcp`, `_esphomelib._tcp`, `_wled._tcp`, `_http._tcp`), or takes an IP address. It sends only the program part, so settings and files on the board stay:
+
+| Method | For |
+|---|---|
+| ArduinoOTA | sketches that call `ArduinoOTA.begin()`, PlatformIO `espota`. Passwords work with both MD5 and the newer SHA-256 cores. |
+| Web updater (`/update`) | WLED, ESPHome's `web_server`, Arduino `HTTPUpdateServer`, ElegantOTA and similar |
+| Tasmota (`/u2`) | Tasmota |
+| ESPHome OTA | ESPHome projects in your library: built, then sent with ESPHome's own uploader |
+
+Your firewall may ask to allow the app the first time, because ArduinoOTA boards connect back to your computer.
 
 ## Suggestions for your board
 
@@ -160,7 +201,36 @@ Click **🧰 Board tools** in the sidebar. Ideas borrowed from Espressif's [esp-
 | 🛡 **Security status** | Shows whether **flash encryption** and **secure boot** are on (`esptool get-security-info`, S2 and newer). If encryption is on, the app refuses to flash ordinary firmware, because the board wouldn't start it. |
 | 💾 **Back up this board** | Reads the entire flash (`read-flash`, about 6 min for 16 MB at 460k) into **My Uploads → Backups**, labelled with the chip, the date and the firmware that was on it, plus its MD5. Flash the backup to restore the board exactly. |
 | ♻️ **Reset saved settings** | Erases only the **NVS** partition found in the board's partition table: saved Wi-Fi, preferences, pairing. The program stays. |
+| 📶 **Set up Wi-Fi** | Sends Wi-Fi details to firmware that supports Improv (see *Over Wi-Fi*). |
+| 🧪 **Run a program from RAM** | Loads a RAM-linked `.bin` (made with `esptool elf2image` from a RAM-linked ELF, like test stubs) with `esptool load-ram` and starts it. Nothing on the flash changes; reset the board to get its usual program back. Normal firmware is recognised and refused. |
+| 🔍 **See what's on this board** | Partition map, programs, saved settings and files (see below). Only reads. |
 | 🧽 **Wipe board** | Erases the whole flash. |
+
+### What's on this board
+
+Press **🔍** next to the port (or *See what's on this board* in Board tools). The app connects once with esptool, loads its fast flasher stub, and reads only what it needs:
+
+- **Flash map**: bootloader, partition table and every partition, coloured by type, with the used part of each program slot shaded.
+- **Programs**: firmware name and version (MicroPython, Tasmota, ESPHome, WLED, ESP-AT, Arduino and so on), the project name, build date and ESP-IDF version from the app's description block, its size, and which slot is running (from `otadata`).
+- **Saved settings**: the NVS partition decoded (namespaces, keys, numbers, text, data), including the stored Wi-Fi name. Anything that looks like a password or key is shown only as *hidden (N characters)*.
+- **Files**: LittleFS and SPIFFS partitions, including MicroPython's filesystem that sits after the partition table, are read and unpacked with the Arduino core's `mklittlefs` / `mkspiffs`. Click a file to see what's in it, or open a copy of them all. FAT can't be listed yet.
+
+Nothing is written to the board. It restarts into its own program when the app is done.
+
+### ESP-NOW pairing
+
+When a project uses ESP-NOW (`import espnow`, `esp_now.h`, …), the app looks through its source for the link settings:
+
+```python
+WIFI_CHANNEL = 6                                    # or  #define WIFI_CHANNEL 6
+PROJECT_TAG = b"R433"
+PROJECT_PMK = b"\x1f\xa0..."                        # or  uint8_t PMK[16] = {0x1f, 0xa0, ...};
+PROJECT_LMK = bytes.fromhex("5c3e0b77...")          # or  #define LMK "...16 chars..."
+```
+
+The selected project shows a **📶 ESP-NOW link** box with the channel, the tag, a short fingerprint of each key (never the key itself), which projects in your library share the same settings, and warnings about example keys like `pmk1234567890123`, keys that are typed text or one repeated byte, a PMK equal to the LMK, or a missing PMK / LMK. Flashing an ESP-NOW project prints the same summary in the log.
+
+**🔗 Pair boards…** lists every board that's plugged in and lets you choose a project for each: different ones (transmitter and receiver) or the same one everywhere. The app checks that every board answers, writes the same keys into each project, then flashes the boards one after another. The keys are new random ones from the operating system's secure random generator, or copied from a project you pick, and you can move the link to a different Wi-Fi channel at the same time. Only the existing key lines change and they keep their format, so `settings.py` stays your code. Only the app's copy in `library/` changes; the files you uploaded from are left alone, and **Show the lines** gives you the new lines to paste back into your own copy.
 
 After every flash, esptool reads each written region back and compares MD5 hashes. The log shows **✓ Verified** and the result says *verified ✓*.
 
@@ -173,6 +243,9 @@ library/
 ├── firmware/            💾 ready-to-flash images, with chip & flash address detected
 ├── sketches/            🧪 Arduino sketches (with their tabs and headers)
 ├── micropython/         🐍 MicroPython projects (.py files, lib/ folders, web files)
+├── scripts/             🟣 CircuitPython, Espruino and Lua projects
+├── esphome/             🏡 ESPHome configurations
+├── platformio/          🐜 PlatformIO projects
 └── arduino-libraries/   📚 libraries, used automatically when sketches compile
 ```
 
@@ -187,6 +260,10 @@ library/
 | An **`.ino` sketch** (file, folder or zip) | Copies it with its tabs and headers and renames the main file to match its folder, as Arduino requires. It is compiled for your chip when you flash it, and **any missing libraries are found and installed automatically**. |
 | **`.py` / `.mpy` files** or a folder containing them | Filed as a **MicroPython project**, keeping subfolders such as `lib/` and web files, and leaving out `__pycache__`, `.git` and virtual environments. If there's no `main.py`, you get a *"Run … at start-up"* option, which copies your script as `main.py` so it starts by itself. |
 | An **Arduino library** (`.zip` from GitHub, a folder, or loose `.h`/`.cpp` files) | Recognised by `library.properties`, so the bundled examples aren't mistaken for sketches. Uploading a library again replaces it with the new version. |
+| An **ESPHome `.yaml`**, a **PlatformIO project**, or **CircuitPython / Espruino / Lua** scripts | Filed as a project of that type (see *Projects and scripts you can upload*). |
+| An **ESP Web Tools `manifest.json`** with its `.bin` files | Every build in the manifest becomes one package with the right files per chip. |
+| A sketch with a **`data/` folder** | The folder is kept, and flashing packs it into a LittleFS image for the sketch's filesystem partition (you can turn this off). |
+| A **link** (paste it in the upload window) | GitHub repos, folders, files and releases (the release file for your chip is picked), ESP Web Tools pages and manifests, and direct `.bin` / `.zip` links. Pages built with JavaScript can't be read; paste the `.bin` link instead. |
 | Anything else | Listed as *skipped*, with the reason. |
 
 Uploads appear under **My Uploads**. Uploaded sketches also appear under Sketches, and Python projects under Python. Anything you uploaded can be removed again from inside the app. Archives are unpacked safely: paths that try to escape the folder are refused, and so are archives that would unpack to more than 1 GB.
@@ -253,8 +330,15 @@ Put the project's files (`main.py`, `lib/`...) in the folder, plus a `package.js
 ```
 app.py        window (pywebview: Edge WebView2 / WKWebView / WebKitGTK or Qt) + UI bridge, --self-test, --smoke
 core.py       board detection, downloads, arduino-cli compiling, esptool flashing, mpremote copying
-importer.py   the upload sorter: reads .bin headers, unpacks zips, classifies sketches/libraries
+importer.py   the upload sorter: reads .bin headers, unpacks zips, classifies sketches/libraries/projects
 boardinfo.py  reads what's on a board (partition table, otadata, firmware fingerprints) + suggestions
+firmware_sources.py  finds the newest firmware: GitHub releases, ESP Web Tools manifests, download pages
+projects.py   ESPHome / PlatformIO builds, CircuitPython / Espruino / Lua uploads
+improv.py     Improv Serial (Wi-Fi setup over USB)
+ota.py        flashing over Wi-Fi: mDNS discovery, ArduinoOTA, web updaters
+usbdrivers.py Windows: spots ESP USB chips that are plugged in but have no driver
+flashview.py  "what's on this board": one esptool connection, NVS decoder, LittleFS / SPIFFS file listing
+espnowkeys.py ESP-NOW link settings: finds channel / tag / PMK / LMK in Python and C code, checks and rewrites them
 catalog.json  firmware + library database
 ui/           the interface (HTML/CSS/JS)
 examples/     bundled Arduino sketches and MicroPython projects
@@ -278,6 +362,7 @@ The Windows `.exe` is portable: `library/`, `downloads/` and `tools/` are create
 
 | Problem | Fix |
 |---|---|
+| "Driver needed" | The board is plugged in, but Windows has no driver for its USB chip, so there's no COM port. The app names the chip (CP210x, CH340, CH9102, FTDI or PL2303) and links its driver: install it, then unplug and replug the board. |
 | No port appears | Try another cable, because many only charge. Windows: install the [CP210x](https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers) or [CH340/CH9102](https://www.wch-ic.com/downloads/CH341SER_EXE.html) driver. macOS 11+ has these drivers built in. Linux: if a CH340 board shows up and vanishes again, `sudo apt remove brltty` (it grabs those chips on Ubuntu). |
 | Linux: "No permission to open /dev/ttyUSB0" | `sudo usermod -aG dialout $USER` (Arch: `uucp`), then log out and back in. |
 | "Failed to connect" | Hold **BOOT**, click FLASH IT, and let go when the log shows `Connecting...`. |
@@ -289,6 +374,8 @@ The Windows `.exe` is portable: `library/`, `downloads/` and `tools/` are create
 | Want the old firmware back | If you made a backup, it's under **My Uploads → Backups**. Flash it. |
 | Board boot-loops after flashing | Turn on **Wipe flash before writing** and flash again. |
 | Sketch won't compile | Read the first error in the log. Missing libraries are installed automatically. For a library that isn't in the Arduino index, upload its `.zip`. |
+| Flash over Wi-Fi: "didn't connect back" | Allow the app through your firewall (ArduinoOTA boards open a connection to your computer). The board and computer must be on the same network. |
+| Wi-Fi setup: "couldn't join" | ESP32 boards only see 2.4 GHz networks. Check the password, and move the board closer. |
 
 ## Status
 
@@ -297,13 +384,22 @@ The Windows `.exe` is portable: `library/`, `downloads/` and `tools/` are create
 | App opens, UI renders | ✅ | ✅ (CI, Apple Silicon) | ✅ (Ubuntu, WebKitGTK and CI) |
 | Self-test (esptool, mpremote, catalog, upload sorter) | ✅ | ✅ source and packaged `.app` | ✅ source and packaged |
 | Firmware recognition, suggestions, downloads, compiling | ✅ | not yet | not yet |
+| New firmware sources (all 33 builds resolve and download as valid images) | ✅ | not yet | not yet |
+| **On a real ESP32** (ESP32-D0WD-V3, WROOM-32, CP2102): spotting the missing USB driver, identifying the chip and reading what's on it (factory ESP-AT), full backup, compiling and flashing a sketch (MD5 verified, runs), a sketch with a `data/` folder (the board reads the file from LittleFS), run from RAM, restoring the backup | ✅ | not yet | not yet |
+| ESPHome build | ✅ real compile (ESP32-C3) | not yet | not yet |
+| PlatformIO build | ⚠️ not confirmed: the project is set up and PlatformIO installs, but the test machine's toolchain download kept stalling | not yet | not yet |
+| Board viewer: partitions, programs, NVS settings, LittleFS / SPIFFS files | ✅ real ESP32 (MicroPython, then a blank board) and real images (ESP-AT backup, LittleFS sketch, MicroPython filesystem) | not yet | not yet |
+| ESP-NOW key scanning, re-keying and pairing two boards | ✅ against real project code and simulated boards | not yet | not yet |
+| Install from link, Improv Wi-Fi setup, Wi-Fi flashing, multi-board | ✅ against simulated boards and real links | not yet | not yet |
+| Espruino, Lua and CircuitPython (drive) uploads | ✅ against simulated boards | not yet | not yet |
 
-Firmware recognition was tested against real MicroPython and Tasmota images for every chip. Board tools and Python uploads were tested against a simulated board. **Flashing and copying to real hardware haven't been tested yet.** If you try it, please open an issue with your board and whether it worked.
+Firmware recognition was tested against real images for every chip. The core USB features were tested on a real classic ESP32 (above). Wi-Fi setup, Wi-Fi flashing, multi-board flashing and script uploads were tested against simulated boards only, and the newer chips (S2, S3, C-series, H2, P4) and ESP8266 haven't been tried on hardware. If you try it, please open an issue with your board and whether it worked.
 
 ## Credits
 
 Built on [esptool](https://github.com/espressif/esptool), [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html), [arduino-cli](https://github.com/arduino/arduino-cli), the [ESP32 Arduino core](https://github.com/espressif/arduino-esp32) and [pywebview](https://pywebview.flowrl.com/).
-Firmware is downloaded from the official [MicroPython](https://micropython.org) and [Tasmota](https://tasmota.github.io) servers. It isn't bundled here, and each project's own licence applies.
+Projects are built with [ESPHome](https://esphome.io) and [PlatformIO](https://platformio.org). Filesystem images use `mklittlefs` from the ESP32 Arduino core.
+Firmware is downloaded from the official [MicroPython](https://micropython.org), [CircuitPython](https://circuitpython.org), [Espruino](https://www.espruino.com), [Tasmota](https://tasmota.github.io), [WLED](https://kno.wled.ge), [ESPHome](https://esphome.io), [OpenMQTTGateway](https://docs.openmqttgateway.com) and [Espressif ESP-AT](https://docs.espressif.com/projects/esp-at/) servers. It isn't bundled here, and each project's own licence applies.
 
 ## Licence
 

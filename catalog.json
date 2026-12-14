@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "_comment": "Firmware + library database for ESP32 Flasher. Firmware 'builds' are keyed by chip (esp32, esp32s2, esp32s3, esp32c3, esp32c6, esp32h2). A build either has a fixed 'url', or a 'page' + 'pattern' that is scraped for the newest matching file. Downloads are cached in downloads/ so they work offline afterwards.",
+  "_comment": "Firmware + library database for ESP32 Flasher. Firmware 'builds' are keyed by chip (esp32, esp32s2, esp32s3, esp32c3, esp32c6, esp32h2). A build has a fixed 'url', a 'page' + 'pattern' scraped for the newest file, an ESP Web Tools 'manifest', or a 'github' release asset (see firmware_sources.py). Downloads are cached in downloads/ so they work offline afterwards.",
 
   "firmware": [
     {
@@ -123,6 +123,276 @@
       "erase": true,
       "builds": {
         "esp32": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32solo1.factory.bin", "offset": "0x0" }
+      }
+    },
+    {
+      "id": "wled",
+      "name": "WLED",
+      "category": "Lights",
+      "icon": "🌈",
+      "tagline": "Control LED strips from your phone. 100+ effects.",
+      "description": "The favourite firmware for WS2812 / NeoPixel LED strips: effects, palettes, music sync, schedules and a phone app. After flashing the app offers to connect it to your Wi-Fi; otherwise join the 'WLED-AP' hotspot (password wled1234). Data pin defaults to GPIO 16 (GPIO 2 on ESP8266). For ESP32-S3 boards with octal PSRAM (N8R8 / N16R8) use WLED's own installer.",
+      "homepage": "https://kno.wled.ge",
+      "erase": true,
+      "flash_size": "detect",
+      "improv": true,
+      "builds": {
+        "esp32": {
+          "github": "wled/WLED",
+          "asset": "WLED_[\\d.]+_ESP32\\.bin",
+          "offset": "0x10000",
+          "parts": [
+            {
+              "url": "https://install.wled.me/bin/boot/bootloaders/esp32/bootloader_esp32_8m.bin",
+              "offset": "0x1000"
+            },
+            {
+              "url": "https://install.wled.me/bin/boot/partitions/partitions_c3_4m.bin",
+              "offset": "0x8000"
+            }
+          ]
+        },
+        "esp32s2": {
+          "github": "wled/WLED",
+          "asset": "WLED_[\\d.]+_ESP32-S2\\.bin",
+          "offset": "0x10000",
+          "parts": [
+            {
+              "url": "https://install.wled.me/bin/boot/bootloaders/esp32-s2/bootloader_s2.bin",
+              "offset": "0x1000"
+            },
+            {
+              "url": "https://install.wled.me/bin/boot/partitions/partitions_s2_4m.bin",
+              "offset": "0x8000"
+            }
+          ]
+        },
+        "esp32s3": {
+          "github": "wled/WLED",
+          "asset": "WLED_[\\d.]+_ESP32-S3_4M_qspi\\.bin",
+          "offset": "0x10000",
+          "parts": [
+            {
+              "url": "https://install.wled.me/bin/boot/bootloaders/esp32-s3/bootloader_s3.bin",
+              "offset": "0x0"
+            },
+            {
+              "url": "https://install.wled.me/bin/boot/partitions/partitions_s3_4m.bin",
+              "offset": "0x8000"
+            }
+          ]
+        },
+        "esp32c3": {
+          "github": "wled/WLED",
+          "asset": "WLED_[\\d.]+_ESP32-C3\\.bin",
+          "offset": "0x10000",
+          "parts": [
+            {
+              "url": "https://install.wled.me/bin/boot/bootloaders/esp32-c3/bootloader_c3_8m.bin",
+              "offset": "0x0"
+            },
+            {
+              "url": "https://install.wled.me/bin/boot/partitions/partitions_c3_4m.bin",
+              "offset": "0x8000"
+            }
+          ]
+        },
+        "esp8266": {
+          "github": "wled/WLED",
+          "asset": "WLED_[\\d.]+_ESP8266\\.bin",
+          "offset": "0x0"
+        }
+      }
+    },
+    {
+      "id": "esphome",
+      "name": "ESPHome",
+      "category": "Smart Home",
+      "icon": "🏡",
+      "tagline": "The Home Assistant way to build smart devices.",
+      "description": "ESPHome's starter firmware. After flashing, the app connects it to your Wi-Fi; Home Assistant then finds it and you can 'adopt' it in the ESPHome dashboard to add sensors, switches and lights with a few lines of YAML. You can also upload your own ESPHome .yaml files here.",
+      "homepage": "https://esphome.io",
+      "erase": true,
+      "improv": true,
+      "builds": {
+        "esp32": {
+          "manifest": "https://firmware.esphome.io/esphome-web/manifest.json"
+        },
+        "esp32s2": {
+          "manifest": "https://firmware.esphome.io/esphome-web/manifest.json"
+        },
+        "esp32s3": {
+          "manifest": "https://firmware.esphome.io/esphome-web/manifest.json"
+        },
+        "esp32c2": {
+          "manifest": "https://firmware.esphome.io/esphome-web/manifest.json"
+        },
+        "esp32c3": {
+          "manifest": "https://firmware.esphome.io/esphome-web/manifest.json"
+        },
+        "esp32c5": {
+          "manifest": "https://firmware.esphome.io/esphome-web/manifest.json"
+        },
+        "esp32c6": {
+          "manifest": "https://firmware.esphome.io/esphome-web/manifest.json"
+        },
+        "esp32c61": {
+          "manifest": "https://firmware.esphome.io/esphome-web/manifest.json"
+        },
+        "esp8266": {
+          "manifest": "https://firmware.esphome.io/esphome-web/manifest.json"
+        }
+      }
+    },
+    {
+      "id": "openmqttgateway",
+      "name": "OpenMQTTGateway",
+      "category": "Smart Home",
+      "icon": "📡",
+      "tagline": "Bluetooth sensors to MQTT / Home Assistant.",
+      "description": "Turns the board into a Bluetooth gateway: picks up hundreds of BLE thermometers, plant sensors, scales and trackers and publishes them over MQTT, with Home Assistant auto-discovery. After flashing, join the 'OpenMQTTGateway' hotspot to set Wi-Fi and MQTT.",
+      "homepage": "https://docs.openmqttgateway.com",
+      "erase": true,
+      "improv": true,
+      "builds": {
+        "esp32": {
+          "manifest": "https://docs.openmqttgateway.com/firmware_build/esp32dev-ble.manifest.json"
+        },
+        "esp32s3": {
+          "manifest": "https://docs.openmqttgateway.com/firmware_build/esp32s3-dev-c1-ble.manifest.json"
+        },
+        "esp32c3": {
+          "manifest": "https://docs.openmqttgateway.com/firmware_build/esp32c3-dev-c2-ble.manifest.json"
+        }
+      }
+    },
+    {
+      "id": "esp-at",
+      "name": "ESP-AT",
+      "category": "Programming",
+      "icon": "⌨️",
+      "tagline": "Espressif's AT-command modem firmware.",
+      "description": "Makes the chip a Wi-Fi / Bluetooth modem for another microcontroller, driven with AT commands (AT+CWJAP, AT+HTTPCLIENT...). Note: the AT commands use separate UART pins, not the USB port; check Espressif's ESP-AT docs for your chip's pins. The download is about 30 MB.",
+      "homepage": "https://docs.espressif.com/projects/esp-at/",
+      "erase": true,
+      "builds": {
+        "esp32": {
+          "page": "https://docs.espressif.com/projects/esp-at/en/latest/esp32/AT_Binary_Lists/esp_at_binaries.html",
+          "pattern": "https://dl\\.espressif\\.com/esp-at/firmwares/esp32/(?:[\\w-]+/)?ESP32-WROOM-32-AT-V[\\d.]+\\.zip",
+          "pick": "highest",
+          "zip_member": "factory/factory_[^/]*\\.bin$",
+          "offset": "0x0"
+        },
+        "esp32s2": {
+          "page": "https://docs.espressif.com/projects/esp-at/en/latest/esp32s2/AT_Binary_Lists/esp_at_binaries.html",
+          "pattern": "https://dl\\.espressif\\.com/esp-at/firmwares/esp32s2/(?:[\\w-]+/)?ESP32-S2-MINI-AT-V[\\d.]+\\.zip",
+          "pick": "highest",
+          "zip_member": "factory/factory_[^/]*\\.bin$",
+          "offset": "0x0"
+        },
+        "esp32c2": {
+          "page": "https://docs.espressif.com/projects/esp-at/en/latest/esp32c2/AT_Binary_Lists/esp_at_binaries.html",
+          "pattern": "https://dl\\.espressif\\.com/esp-at/firmwares/esp32c2/(?:[\\w-]+/)?ESP32-C2-4MB-AT-V[\\d.]+\\.zip",
+          "pick": "highest",
+          "zip_member": "factory/factory_[^/]*\\.bin$",
+          "offset": "0x0"
+        },
+        "esp32c3": {
+          "page": "https://docs.espressif.com/projects/esp-at/en/latest/esp32c3/AT_Binary_Lists/esp_at_binaries.html",
+          "pattern": "https://dl\\.espressif\\.com/esp-at/firmwares/esp32c3/(?:[\\w-]+/)?ESP32-C3-MINI-1-AT-V[\\d.]+\\.zip",
+          "pick": "highest",
+          "zip_member": "factory/factory_[^/]*\\.bin$",
+          "offset": "0x0"
+        },
+        "esp32c6": {
+          "page": "https://docs.espressif.com/projects/esp-at/en/latest/esp32c6/AT_Binary_Lists/esp_at_binaries.html",
+          "pattern": "https://dl\\.espressif\\.com/esp-at/firmwares/esp32c6/(?:[\\w-]+/)?ESP32-C6-4MB-AT-V[\\d.]+\\.zip",
+          "pick": "highest",
+          "zip_member": "factory/factory_[^/]*\\.bin$",
+          "offset": "0x0"
+        }
+      }
+    },
+    {
+      "id": "circuitpython",
+      "name": "CircuitPython",
+      "category": "Programming",
+      "icon": "🟣",
+      "tagline": "Adafruit's beginner-friendly Python.",
+      "description": "Adafruit's take on Python for microcontrollers, with hundreds of ready-made libraries. Builds are for Espressif's own dev boards (DevKitC etc.); the ESP32-S3 build needs 8 MB flash and 8 MB PSRAM (N8R8). On S2 / S3 a CIRCUITPY USB drive appears after flashing. Upload code.py projects to put them on the board.",
+      "homepage": "https://circuitpython.org",
+      "erase": true,
+      "builds": {
+        "esp32": {
+          "page": "https://circuitpython.org/board/espressif_esp32_devkitc_v4_wroom_32e/",
+          "pattern": "https://downloads\\.circuitpython\\.org/bin/espressif_esp32_devkitc_v4_wroom_32e/en_US/adafruit-circuitpython-espressif_esp32_devkitc_v4_wroom_32e-en_US-\\d+\\.\\d+\\.\\d+\\.bin",
+          "pick": "highest",
+          "offset": "0x0"
+        },
+        "esp32s2": {
+          "page": "https://circuitpython.org/board/espressif_esp32s2_devkitc_1_n4r2/",
+          "pattern": "https://downloads\\.circuitpython\\.org/bin/espressif_esp32s2_devkitc_1_n4r2/en_US/adafruit-circuitpython-espressif_esp32s2_devkitc_1_n4r2-en_US-\\d+\\.\\d+\\.\\d+\\.bin",
+          "pick": "highest",
+          "offset": "0x0"
+        },
+        "esp32s3": {
+          "page": "https://circuitpython.org/board/espressif_esp32s3_devkitc_1_n8r8/",
+          "pattern": "https://downloads\\.circuitpython\\.org/bin/espressif_esp32s3_devkitc_1_n8r8/en_US/adafruit-circuitpython-espressif_esp32s3_devkitc_1_n8r8-en_US-\\d+\\.\\d+\\.\\d+\\.bin",
+          "pick": "highest",
+          "offset": "0x0"
+        },
+        "esp32c3": {
+          "page": "https://circuitpython.org/board/espressif_esp32c3_devkitm_1_n4/",
+          "pattern": "https://downloads\\.circuitpython\\.org/bin/espressif_esp32c3_devkitm_1_n4/en_US/adafruit-circuitpython-espressif_esp32c3_devkitm_1_n4-en_US-\\d+\\.\\d+\\.\\d+\\.bin",
+          "pick": "highest",
+          "offset": "0x0"
+        },
+        "esp32c6": {
+          "page": "https://circuitpython.org/board/espressif_esp32c6_devkitc_1_n8/",
+          "pattern": "https://downloads\\.circuitpython\\.org/bin/espressif_esp32c6_devkitc_1_n8/en_US/adafruit-circuitpython-espressif_esp32c6_devkitc_1_n8-en_US-\\d+\\.\\d+\\.\\d+\\.bin",
+          "pick": "highest",
+          "offset": "0x0"
+        },
+        "esp32h2": {
+          "page": "https://circuitpython.org/board/espressif_esp32h2_devkitm_1_n4/",
+          "pattern": "https://downloads\\.circuitpython\\.org/bin/espressif_esp32h2_devkitm_1_n4/en_US/adafruit-circuitpython-espressif_esp32h2_devkitm_1_n4-en_US-\\d+\\.\\d+\\.\\d+\\.bin",
+          "pick": "highest",
+          "offset": "0x0"
+        },
+        "esp32p4": {
+          "page": "https://circuitpython.org/board/espressif_esp32p4_function_ev/",
+          "pattern": "https://downloads\\.circuitpython\\.org/bin/espressif_esp32p4_function_ev/en_US/adafruit-circuitpython-espressif_esp32p4_function_ev-en_US-\\d+\\.\\d+\\.\\d+\\.bin",
+          "pick": "highest",
+          "offset": "0x0"
+        }
+      }
+    },
+    {
+      "id": "espruino",
+      "name": "Espruino",
+      "category": "Programming",
+      "icon": "🟨",
+      "tagline": "JavaScript on the chip.",
+      "description": "A JavaScript interpreter: type code in the serial monitor or use the Espruino Web IDE, and save() it to the board. Upload .js files to send them to the board.",
+      "homepage": "https://www.espruino.com",
+      "erase": true,
+      "builds": {
+        "esp32": {
+          "manifest_page": "https://www.espruino.com/binaries/",
+          "manifest_pattern": "espruino_\\d+v\\d+_espressif_manifest\\.json"
+        },
+        "esp32s3": {
+          "manifest_page": "https://www.espruino.com/binaries/",
+          "manifest_pattern": "espruino_\\d+v\\d+_espressif_manifest\\.json"
+        },
+        "esp32c3": {
+          "manifest_page": "https://www.espruino.com/binaries/",
+          "manifest_pattern": "espruino_\\d+v\\d+_espressif_manifest\\.json"
+        },
+        "esp8266": {
+          "manifest_page": "https://www.espruino.com/binaries/",
+          "manifest_pattern": "espruino_\\d+v\\d+_espressif_manifest\\.json"
+        }
       }
     }
   ],

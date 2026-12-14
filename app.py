@@ -37,7 +37,7 @@ import webview
 import core
 
 # pywebview only accepts letters, digits and spaces before the brackets.
-UPLOAD_FILTERS = ("Firmware sketches and libraries (*.bin;*.ino;*.py;*.mpy;*.zip;*.h;*.hpp;*.c;*.cpp)",
+UPLOAD_FILTERS = ("Firmware projects scripts and libraries (*.bin;*.ino;*.py;*.mpy;*.zip;*.yaml;*.yml;*.json;*.js;*.lua;*.h;*.hpp;*.c;*.cpp)",
                   "All files (*.*)")
 
 
@@ -55,6 +55,7 @@ class Api:
             "items": c.catalog.items(),
             "libraries": c.catalog.libraries,
             "ports": c.ports,
+            "driver_issues": c.driver_issues,
             "devices": c.devices,
             "settings": c.settings,
             "chips": core.CHIP_LABELS,
@@ -82,11 +83,55 @@ class Api:
     def identify(self, port):
         return self._c.identify(port)
 
+    def upload_many(self, item_id, ports, opts):
+        return self._c.upload_many(item_id, ports, opts or {})
+
     def upload(self, item_id, port, opts):
         return self._c.upload(item_id, port, opts)
 
+    def ota_scan(self):
+        return self._c.ota_scan()
+
+    def ota_flash(self, item_id, target, opts):
+        return self._c.ota_flash(item_id, target, opts or {})
+
+    def wifi_scan(self, port):
+        return self._c.wifi_scan(port)
+
+    def wifi_setup(self, port, ssid, password):
+        return self._c.wifi_setup(port, ssid, password)
+
+    def import_link(self, url):
+        return self._c.import_link(url)
+
     def backup(self, port):
         return self._c.backup(port)
+
+    def espnow_new_keys(self, item_ids, channel=None, source=None):
+        return self._c.espnow_new_keys(item_ids, channel, source)
+
+    def espnow_pair(self, pairs, channel=None, opts=None, source=None):
+        return self._c.espnow_pair(pairs, channel, opts, source)
+
+    def espnow_lines(self, item_id):
+        return self._c.espnow_lines(item_id)
+
+    def board_contents(self, port):
+        return self._c.board_contents(port)
+
+    def board_files(self, port, region):
+        return self._c.board_files(port, region or {})
+
+    def open_board_files(self, folder):
+        return self._c.open_board_files(folder)
+
+    def run_from_ram(self, port):
+        fd = getattr(webview, "FileDialog", None)
+        kind = getattr(fd, "OPEN", None) or webview.OPEN_DIALOG
+        result = self._window.create_file_dialog(kind, file_types=("Program images (*.bin)", "All files (*.*)"))
+        if not result:
+            return {"ok": False, "cancelled": True}
+        return self._c.run_from_ram(port, (list(result) if isinstance(result, (list, tuple)) else [result])[0])
 
     def reset_settings(self, port):
         return self._c.reset_settings(port)

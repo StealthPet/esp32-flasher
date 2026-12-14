@@ -43,10 +43,16 @@
       </div>
       <div class="chip-name" id="chipName">Looking for boards…</div>
       <div class="chip-desc" id="chipDesc">Plug an ESP32 into USB</div>
+      <div class="driver-fix" id="driverFix" hidden>
+        <p id="driverHow"></p>
+        <button class="solid-btn slim" id="driverGet" type="button">Get the driver ↗</button>
+        <small>Then unplug the board and plug it back in.</small>
+      </div>
 
       <div class="port-row">
         <select id="portSel" title="Serial port"></select>
         <button class="icon-btn" id="identifyBtn" title="Identify board">↻</button>
+        <button class="icon-btn" id="viewBtn" title="See what's on this board">🔍</button>
       </div>
 
       <dl class="specs" id="specs">
@@ -69,7 +75,7 @@
     </section>
 
     <section class="tools">
-      <button class="ghost-btn up" id="uploadBtn"><span>⤒</span>Upload to library<small>.bin · .ino · .py · .zip · folders</small></button>
+      <button class="ghost-btn up" id="uploadBtn"><span>⤒</span>Upload to library<small>.bin · .ino · .py · .yaml · links</small></button>
       <div class="tool-row">
         <button class="ghost-btn" id="dlAllBtn" title="Download every firmware so it works offline"><span>⬇</span>Get all firmware</button>
         <button class="ghost-btn" id="toolsBtn" title="Back up, reset settings, security, wipe"><span>🧰</span>Board tools</button>
@@ -82,8 +88,8 @@
     <header class="top">
       <nav class="tabs" id="tabs">
         <button data-tab="firmware" class="on">Firmware <em id="cntFirmware">0</em></button>
-        <button data-tab="sketch">Sketches <em id="cntSketch">0</em></button>
-        <button data-tab="python">Python <em id="cntPython">0</em></button>
+        <button data-tab="sketch" title="Arduino, PlatformIO and ESPHome projects, built for your chip">Projects <em id="cntSketch">0</em></button>
+        <button data-tab="python" title="MicroPython, CircuitPython, Espruino and Lua scripts, copied to the board">Scripts <em id="cntPython">0</em></button>
         <button data-tab="custom">My Uploads <em id="cntCustom">0</em></button>
         <button data-tab="libraries">Libraries <em id="cntLibs">0</em></button>
       </nav>
@@ -114,8 +120,13 @@
           </div>
           <p class="pad-desc" id="padDesc"></p>
           <div class="pad-libs" id="padLibs"></div>
+          <div class="pad-now" id="padNow" hidden></div>
           <form class="pad-opts" id="padOpts" autocomplete="off"></form>
           <label class="switch small"><input type="checkbox" id="optErase"><span></span>Wipe flash before writing</label>
+          <div class="pad-extra">
+            <label class="switch small" id="optAllWrap" hidden><input type="checkbox" id="optAll"><span></span><i id="optAllText">Flash every connected board</i></label>
+            <button class="link-btn" id="otaBtn" type="button" title="Send it to a board on your network instead of over USB">📡 Flash over Wi-Fi…</button>
+          </div>
         </div>
         <div class="meter-wrap">
           <div class="meter-label"><span id="stageText">Ready when you are</span><b id="stagePct"></b></div>
@@ -131,6 +142,7 @@
         <div class="term-tabs">
           <button data-term="log" class="on">LOG</button>
           <button data-term="serial">SERIAL <i class="led" id="serialLed"></i></button>
+          <button data-term="plot" title="Graphs numbers the board prints, e.g. temp:21.5,hum:40">PLOT <i class="plot-n" id="plotCount"></i></button>
           <div class="term-actions">
             <select id="monBaud" title="Monitor baud">
               <option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option>
@@ -141,6 +153,13 @@
         </div>
         <div class="screen" id="logScreen"></div>
         <div class="screen" id="serialScreen" hidden></div>
+        <div class="screen plot-screen" id="plotScreen" hidden>
+          <canvas id="plotCanvas"></canvas>
+          <div class="plot-legend" id="plotLegend"></div>
+          <div class="plot-empty" id="plotEmpty">Numbers printed by the board appear here as a live graph.<br>
+            <code>Serial.printf("temp:%.1f,hum:%.0f\n", t, h);</code> · <code>print(t, h)</code> · or plain columns like <code>21.5 40</code></div>
+          <div class="plot-tools"><button class="ghost-btn slim" id="plotPause" type="button">⏸ Pause</button><button class="ghost-btn slim" id="plotClear" type="button">Clear</button></div>
+        </div>
         <form class="term-input" id="serialForm" hidden>
           <span>›</span><input id="serialInput" placeholder="send to board…" autocomplete="off">
         </form>
@@ -155,9 +174,18 @@
     <h2>Board tools <span id="toolsBoard">no board</span></h2>
     <div class="sec-row" id="secRow"></div>
     <div class="tool-list">
+      <div class="tool-item" style="--c:var(--lime)"><span>🔍</span>
+        <div><b>See what's on this board</b><small>Programs, partitions, saved settings and files. Only reads; nothing is changed.</small></div>
+        <button class="solid-btn" id="tView">Look</button></div>
       <div class="tool-item" style="--c:var(--cyan)"><span>💾</span>
         <div><b>Back up this board</b><small id="backupNote">Saves everything on the board's flash into My Uploads. Flash it later to put the board back exactly as it was.</small></div>
         <button class="solid-btn" id="tBackup">Back up</button></div>
+      <div class="tool-item" style="--c:var(--violet, #a78bfa)"><span>📶</span>
+        <div><b>Set up Wi-Fi</b><small>Sends your Wi-Fi name and password to the board over USB (WLED, ESPHome, OpenMQTTGateway and other firmware that supports Improv).</small></div>
+        <button class="ghost-btn slim" id="tWifi">Set up Wi-Fi</button></div>
+      <div class="tool-item" style="--c:var(--amber, #ffd93d)"><span>🧪</span>
+        <div><b>Run a program from RAM</b><small>Loads a RAM-linked .bin and starts it without touching the flash. Reset the board to get its usual program back.</small></div>
+        <button class="ghost-btn slim" id="tRam">Choose .bin</button></div>
       <div class="tool-item" style="--c:var(--lime)"><span>♻️</span>
         <div><b>Reset saved settings</b><small id="resetNote">Erases saved Wi-Fi passwords and preferences (the NVS partition) but keeps the program.</small></div>
         <button class="ghost-btn slim" id="tReset">Reset settings</button></div>
@@ -169,6 +197,91 @@
   </div>
 </div>
 
+<!-- what's on the board -->
+<div class="modal" id="viewModal" hidden>
+  <div class="modal-card panel view-card">
+    <h2>What's on this board <span id="viewBoard"></span></h2>
+    <div class="view-status" id="viewStatus"></div>
+    <div class="view-map" id="viewMap"></div>
+    <div class="view-legend" id="viewLegend"></div>
+    <div class="view-list" id="viewList"></div>
+    <div class="modal-actions">
+      <button type="button" class="ghost-btn slim" id="viewAgain">↻ Read again</button>
+      <button type="button" class="solid-btn" id="viewClose">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- pair boards over ESP-NOW -->
+<div class="modal" id="keysModal" hidden>
+  <div class="modal-card panel keys-card">
+    <h2>Pair boards <span>ESP-NOW</span></h2>
+    <p class="wifi-note">Plug in all the boards at the same time and choose what each one runs: the same project on every board, or different ones (a transmitter and a receiver, say). The app finds the key lines already in those projects, sets them all to the same keys, and flashes each board in turn. Boards with other keys stop hearing them. Only the app's copies of your projects change; the files you uploaded from stay as they were.</p>
+    <div class="pair-boards" id="pairBoards"></div>
+    <div class="keys-opts">
+      <label>Keys <select id="keysSource"></select></label>
+      <label>Wi-Fi channel <select id="keysChan"></select></label>
+    </div>
+    <details class="keys-only">
+      <summary>Or just change the keys in projects now and flash the boards later</summary>
+      <div class="keys-list" id="keysList"></div>
+      <button type="button" class="ghost-btn slim" id="keysGo">🔑 Change keys only</button>
+    </details>
+    <div class="wifi-status" id="keysStatus"></div>
+    <div class="modal-actions">
+      <button type="button" class="ghost-btn slim" id="keysClose">Close</button>
+      <button type="button" class="solid-btn" id="pairGo">🔗 Pair and flash</button>
+    </div>
+  </div>
+</div>
+
+<!-- flash over Wi-Fi (OTA) modal -->
+<div class="modal" id="otaModal" hidden>
+  <div class="modal-card panel ota-card">
+    <h2>Flash over Wi-Fi <span id="otaWhat"></span></h2>
+    <p class="wifi-note">Sends the program to a board that's already on your network: Arduino sketches with ArduinoOTA, WLED, Tasmota, ESPHome projects, and firmware with a web updater. Only the program is replaced; settings stay.</p>
+    <div class="wifi-nets" id="otaList"><small class="none">Looking for boards…</small></div>
+    <form class="wifi-form ota-form" id="otaForm" autocomplete="off">
+      <div class="ota-grid">
+        <label>Board address<input id="otaIp" spellcheck="false" placeholder="192.168.1.57 or name.local"></label>
+        <label>Chip<select id="otaChip"></select></label>
+        <label>Method<select id="otaMethod">
+          <option value="espota">ArduinoOTA (port 3232 / 8266)</option>
+          <option value="http">Web updater (/update)</option>
+          <option value="tasmota">Tasmota (/u2)</option>
+          <option value="esphome">ESPHome (its own OTA)</option>
+        </select></label>
+        <label>Password<input id="otaPass" type="password" placeholder="if the board has one"></label>
+      </div>
+      <div class="wifi-status" id="otaStatus"></div>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn slim" id="otaRescan">↻ Search again</button>
+        <button type="button" class="ghost-btn slim" id="otaClose">Close</button>
+        <button type="submit" class="solid-btn" id="otaGo">Send</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Wi-Fi setup (Improv) modal -->
+<div class="modal" id="wifiModal" hidden>
+  <div class="modal-card panel wifi-card">
+    <h2>Connect to Wi-Fi <span id="wifiBoard"></span></h2>
+    <p class="wifi-note">The board joins your network now, with the details sent over USB. The password goes only to the board and isn't saved by this app.</p>
+    <div class="wifi-nets" id="wifiNets"></div>
+    <form class="wifi-form" id="wifiForm" autocomplete="off">
+      <label>Network<input id="wifiSsid" spellcheck="false" placeholder="Wi-Fi name (2.4 GHz)"></label>
+      <label>Password<span class="pw"><input id="wifiPass" type="password" placeholder="leave empty for an open network"><button type="button" class="ghost-btn slim" id="wifiShow" title="Show password">👁</button></span></label>
+      <div class="wifi-status" id="wifiStatus"></div>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn slim" id="wifiRescan">↻ Scan again</button>
+        <button type="button" class="ghost-btn slim" id="wifiSkip">Skip</button>
+        <button type="submit" class="solid-btn" id="wifiGo">Connect</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- upload modal -->
 <div class="modal" id="uploadModal" hidden>
   <div class="modal-card panel upload-card">
@@ -176,16 +289,22 @@
     <div class="dropzone" id="dropzone">
       <div class="dz-icon">⤒</div>
       <b>Drop files or folders anywhere in the window</b>
-      <small>.bin firmware · .ino sketches · .py MicroPython · .zip archives · Arduino libraries · whole project folders</small>
+      <small>.bin firmware · .ino sketches · PlatformIO &amp; ESPHome projects · .py MicroPython / CircuitPython · .js Espruino · .lua NodeMCU · .zip · install manifests · Arduino libraries · whole folders</small>
       <div class="dz-btns">
         <button class="solid-btn" id="upFiles">Choose files…</button>
         <button class="ghost-btn slim" id="upFolder">Choose a folder…</button>
       </div>
     </div>
+    <form class="link-row" id="linkForm" autocomplete="off">
+      <span>🔗</span>
+      <input id="linkInput" spellcheck="false" placeholder="…or paste a link: GitHub repo or release, install page, manifest, .bin / .zip / .ino / .py">
+      <button class="solid-btn slim" id="linkGo" type="submit">Import</button>
+      <small id="linkStatus"></small>
+    </form>
     <div class="sort-map">
       <div style="--c:var(--pink)"><span>💾</span><b>Firmware</b><i>library/firmware</i><small>chip &amp; flash address read from the file</small></div>
-      <div style="--c:var(--cyan)"><span>🧪</span><b>Sketches</b><i>library/sketches</i><small>built for your board when you flash</small></div>
-      <div style="--c:var(--yellow, #ffd93d)"><span>🐍</span><b>MicroPython</b><i>library/micropython</i><small>files copied onto the board</small></div>
+      <div style="--c:var(--cyan)"><span>🧪</span><b>Projects</b><i>sketches · platformio · esphome</i><small>built for your board when you flash</small></div>
+      <div style="--c:var(--yellow, #ffd93d)"><span>🐍</span><b>Scripts</b><i>micropython · scripts</i><small>files copied onto the board</small></div>
       <div style="--c:var(--lime)"><span>📚</span><b>Libraries</b><i>library/arduino-libraries</i><small>used automatically by sketches</small></div>
     </div>
     <div class="up-results" id="upResults" hidden></div>
