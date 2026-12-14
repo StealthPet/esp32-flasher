@@ -1166,8 +1166,8 @@ function makeDemoApi() {
     async board_contents(port) {
       push({ type: "job", job: "Board contents", stage: "read", text: "Reading nvs...", progress: null });
       setTimeout(() => {
-        push({ type: "board_contents", port, chip: "esp32", chip_label: "ESP32", flash: "4MB", flash_size: 0x400000, time: "22:51:07", notes: [],
-          bootloader: { offset: 0x1000, size: 0x7000, used: 22864 },
+        push({ type: "board_contents", port, chip: "esp32s3", chip_label: "ESP32-S3", flash: "16MB", flash_size: 0x1000000, time: "22:51:07", notes: [],
+          bootloader: { offset: 0x0, size: 0x8000, used: 20928 },
           partitions: [
             { label: "nvs", type: 1, subtype: 2, offset: 0x9000, size: 0x6000, group: "nvs", title: "Saved settings", note: "Wi-Fi details and preferences (NVS)", used: 12288, settings: [
               { namespace: "nvs.net80211", key: "sta.ssid", type: "Wi-Fi name", value: "Hammers", secret: false },
@@ -1176,18 +1176,20 @@ function makeDemoApi() {
               { namespace: "relay", key: "boots", type: "u32", value: 42, secret: false }] },
             { label: "phy_init", type: 1, subtype: 1, offset: 0xf000, size: 0x1000, group: "other", title: "Radio calibration", note: "Wi-Fi / Bluetooth calibration data" },
             { label: "factory", type: 0, subtype: 0, offset: 0x10000, size: 0x1f0000, group: "app", title: "Program", note: "Factory program slot", used: 1729104, running: true,
-              app: { label: "MicroPython v1.29.0", built: "Aug 24 2026 13:59:05", idf: "v5.5.2", empty: false } },
-            { label: "(after partitions)", type: 1, subtype: 0, offset: 0x200000, size: 0x200000, group: "fs", title: "Files", note: "MicroPython filesystem in the space after the partitions", format: "littlefs", virtual: true }] });
+              app: { label: "MicroPython v1.24.1", built: "Nov 29 2024 17:41:04", idf: "v5.2.2", empty: false } },
+            { label: "(after partitions)", type: 1, subtype: 0, offset: 0x200000, size: 0xe00000, group: "fs", title: "Files", note: "MicroPython filesystem in the space after the partitions", format: "littlefs", virtual: true }] });
         push({ type: "job", job: "Board contents", stage: "done", text: "4 partitions · 1 program · 4 saved settings", progress: 100 });
       }, 700);
       return { ok: true };
     },
     async board_files(port, r) {
-      [20, 60, 100].forEach((pc, i) => setTimeout(() => push({ type: "job", job: "Board files", stage: pc < 100 ? "read" : "done", text: pc < 100 ? `Reading files from ${r.label} · ${pc * 20} / 2048 KB` : "3 files in " + r.label, progress: pc }), 300 * (i + 1)));
+      [20, 60, 100].forEach((pc, i) => setTimeout(() => push({ type: "job", job: "Board files", stage: pc < 100 ? "read" : "done", text: pc < 100 ? `Reading files from ${r.label} · ${pc * 20} / 2048 KB` : "5 files in " + r.label, progress: pc }), 300 * (i + 1)));
       setTimeout(() => push({ type: "board_files", port, label: r.label, format: "littlefs", folder: "demo", files: [
-        { path: "main.py", size: 5321, text: "import settings\nfrom bridge_link import BridgeLink\n\nlink = BridgeLink(...)\n" },
-        { path: "settings.py", size: 6022, text: "WIFI_CHANNEL = 6\nPROJECT_TAG = b\"R433\"\n# keys hidden in the demo\n" },
-        { path: "peer.bin", size: 6 }] }), 950);
+        { path: "boot.py", size: 139, text: "# This file is executed on every boot\nimport esp\nesp.osdebug(None)\n" },
+        { path: "main.py", size: 1874, text: "import network, time\nfrom machine import Pin\nfrom microdot import Microdot\nimport config\n\nled = Pin(config.LED_PIN, Pin.OUT)\nwlan = network.WLAN(network.STA_IF)\nwlan.active(True)\nwlan.connect(config.WIFI_SSID, config.WIFI_PASS)\nwhile not wlan.isconnected():\n    time.sleep(0.2)\nprint('Open http://%s/' % wlan.ifconfig()[0])\n\napp = Microdot()\n\n@app.route('/')\ndef index(req):\n    return open('www/index.html').read(), 200, {'Content-Type': 'text/html'}\n" },
+        { path: "config.py", size: 88, text: "WIFI_SSID = \"MyHomeWiFi\"\nWIFI_PASS = \"********\"\nLED_PIN = 48\n" },
+        { path: "lib/microdot.py", size: 41203, text: "# Microdot web framework\n..." },
+        { path: "www/index.html", size: 2310, text: "<!doctype html>\n<title>Web Switch</title>\n<h1>💡 Web Switch</h1>\n<button onclick=\"fetch('/on')\">On</button>\n<button onclick=\"fetch('/off')\">Off</button>\n" }] }), 950);
       return { ok: true };
     },
     async open_board_files() { return { ok: true }; },
@@ -1277,5 +1279,39 @@ function runScene(name) {
       .forEach(([t, l]) => handle({ type: "log", text: t, level: l }));
   } else if (name === "tools") {
     openTools();
+  } else if (name === "viewer") {
+    openView();
+    setTimeout(() => {
+      const c = S.contents; if (!c) return;
+      const fs = c.partitions.find(p => p.group === "fs");
+      API.board_files(c.port, { label: fs.label, offset: fs.offset, size: fs.size, subtype: 0 });
+      setTimeout(() => { const li = $$(".vfiles li")[1]; if (li) li.click(); $("#viewList").scrollTop = 9999; document.querySelectorAll(".toast").forEach(t => t.remove()); }, 1400);
+    }, 1000);
+  } else if (name === "espnow") {
+    tab("python"); select("pkg:receiver-board");
+    setTimeout(() => { const sc = $(".pad-scroll"), box = $("#padNow"); if (sc && box) sc.scrollTop = box.offsetTop - sc.offsetTop - 8; }, 400);
+    [["Upload: added micropython 'Receiver Board' -> library/micropython/receiver-board", "ok"],
+     ["📶 ESP-NOW link: channel 6 · tag R433 · encrypted · pairs with Transmitter Board", "accent"],
+     ["   Flash every board in the pair, so they all have the same keys.", "dim"],
+     ["Upload: added sketch 'Old Sender' -> library/sketches/old-sender", "ok"],
+     ["📶 ESP-NOW link: channel 1 · encrypted · no other project in your library has the same keys", "accent"],
+     ["   ⚠ PMK_KEY_STR is a well-known example key. Anyone could use it - make new keys.", "warn"]]
+      .forEach(([t, l]) => handle({ type: "log", text: t, level: l }));
+  } else if (name === "pair") {
+    S.ports = [{ device: "COM7", likely: true, description: "CH340" }, { device: "COM9", likely: true, description: "CP2102" }];
+    S.devices = Object.assign({}, S.devices, { COM9: { chip: "esp32", chip_label: "ESP32", mac: "24:6F:28:5A:91:C3", flash: "4MB" } });
+    if (S.devices.COM7) S.devices.COM7.mac = S.devices.COM7.mac || "F4:12:FA:9C:3E:08";
+    tab("python"); select("pkg:receiver-board"); openKeys(selectedItem());
+  } else if (name === "ota") {
+    select("pkg:blink"); openOta();
+  } else if (name === "plot") {
+    setTerm("plot");
+    let i = 0;
+    const feed = () => { for (let k = 0; k < 6; k++, i++) {
+      const t = 21 + 2.2 * Math.sin(i / 23) + Math.sin(i / 5) * 0.35, hum = 48 + 6 * Math.cos(i / 31) + Math.sin(i / 7) * 0.8, lux = 30 + 18 * Math.max(0, Math.sin(i / 17));
+      serialWrite(`temp:${t.toFixed(2)},humidity:${hum.toFixed(1)},light:${lux.toFixed(1)}\n`); } };
+    for (let r = 0; r < 40; r++) feed();
+    [["━━━ Weather Station → COM7 ━━━", "accent"], ["✔ Flashed and verified ✓", "success"], ["Serial monitor open at 115200 baud", "info"]]
+      .forEach(([t, l]) => handle({ type: "log", text: t, level: l }));
   }
 }

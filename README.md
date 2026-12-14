@@ -21,6 +21,17 @@
 
 ![Flashing Tasmota to an ESP32-S3](docs/screenshots/flash.png)
 
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#whats-on-this-board">What's on a board</a> ·
+  <a href="#boards-that-talk-to-each-other-esp-now">ESP-NOW pairing</a> ·
+  <a href="#over-wi-fi">Over Wi-Fi</a> ·
+  <a href="#uploading-your-own-files">Uploads</a> ·
+  <a href="#troubleshooting">Troubleshooting</a>
+</p>
+
 ---
 
 ## Why
@@ -47,11 +58,11 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
 | ⤒ **Upload & auto-sort** | Drop in `.bin` files, `.ino` sketches, `.py` scripts, `.zip` archives, Arduino libraries or whole project folders. The app works out what each one is and files it in the right folder. |
 | 💻 **Windows, macOS and Linux** | Same app and look everywhere. Download a ready-made app from Releases, or run from source with a one-click launcher. |
 | 📚 **Library manager** | 49 popular Arduino libraries to install with one click. When a sketch is missing one, it's installed automatically. |
-| 🧰 **Board tools** | **Back up** a board's whole flash so you can put it back exactly as it was, **reset saved settings** (Wi-Fi passwords, preferences) without touching the program, see whether **flash encryption / secure boot** are on, or **wipe** it. |
+| 🧰 **Board tools** | A row of buttons under the port: see **what's on it**, **back up** the whole flash so you can put it back exactly as it was, **set up Wi-Fi**, and under **More…**: **reset saved settings** without touching the program, check **flash encryption / secure boot**, **run a program from RAM**, or **wipe** it. |
 | ✓ **Verified writes** | Every flash is read back and checked against the file (MD5), and the app tells you it matched. |
 | 🖥️ **Serial monitor and plotter** | Opens after flashing so you can watch the board boot, and has an input box for the REPL or AT commands. The **PLOT** tab graphs numbers the board prints (`temp:21.5,hum:40` or plain columns), like Arduino's Serial Plotter. |
 | 🔍 **See what's on a board** | **🔍 What's on it** (in the Board tools row under the port) shows a map of the board's flash: each program with its name, version, build date and how full its slot is, which one is running, the saved settings (passwords and keys hidden), and the files in LittleFS or SPIFFS, which you can preview or copy off. Read-only, over one connection, in a few seconds. |
-| 🔗 **ESP-NOW pairing** | Projects that talk board-to-board over ESP-NOW are scanned for their channel, tag and keys (PMK / LMK). The app shows which projects pair with each other and warns about example or guessable keys. **Pair boards** flashes every plugged-in board with its own project (a transmitter and a receiver, say) after writing the same new random keys into each one. |
+| 🔗 **ESP-NOW pairing** | Projects that talk board-to-board over ESP-NOW are scanned for their channel, tag and keys (PMK / LMK). The app shows which projects pair with each other and warns about example or guessable keys. **Pair boards** flashes every plugged-in board with its own project (a transmitter and a receiver, say) after writing the same new random keys into each one, and **Regenerate keys** swaps in new keys with one click. |
 | 🔁 **Many boards at once** | With several boards plugged in, tick *Flash all connected boards* to put the same thing on every one. |
 | 🩺 **Errors explained** | Common failures come with a plain-English fix, such as *"hold the BOOT button"* or *"close Arduino IDE, it's using the port"*. On Windows, a board whose USB chip has no driver is spotted and you get a link to the right driver. |
 
@@ -59,16 +70,28 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/main.png" alt="Firmware tab with an ESP32-S3 detected"><br><sub><b>Detected.</b> The app sees MicroPython already on the board and suggests what to flash next.</sub></td>
+    <td width="50%"><img src="docs/screenshots/main.png" alt="Firmware tab with an ESP32-S3 detected"><br><sub><b>Detected.</b> The board is identified, MicroPython is spotted on it, and the app suggests what to flash next. Board tools sit right under the port.</sub></td>
+    <td width="50%"><img src="docs/screenshots/viewer.png" alt="What's on this board: flash map, programs and files"><br><sub><b>What's on it.</b> A map of the flash, the running program with its version and build date, saved settings, and the files on the board with a preview.</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/screenshots/sketch.png" alt="Sketch with Wi-Fi settings form"><br><sub><b>Sketches.</b> Fill in the settings and it's compiled for your chip.</sub></td>
+    <td width="50%"><img src="docs/screenshots/python.png" alt="MicroPython project copied to the board"><br><sub><b>Scripts.</b> Fill in your Wi-Fi and the project is copied onto the board, with MicroPython installed first if needed.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/upload.png" alt="Upload panel with auto-sorted results"><br><sub><b>Upload.</b> Each file is detected and sorted into the right folder.</sub></td>
+    <td width="50%"><img src="docs/screenshots/espnow.png" alt="ESP-NOW link box on a project"><br><sub><b>ESP-NOW link.</b> Channel, tag and key fingerprints found in your code, which project it pairs with, and warnings about weak keys.</sub></td>
+    <td width="50%"><img src="docs/screenshots/pair.png" alt="Pair boards window with two boards"><br><sub><b>Pair boards.</b> Both boards plugged in, a different project on each, new shared keys written and flashed in one go.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/ota.png" alt="Flash over Wi-Fi window"><br><sub><b>Flash over Wi-Fi.</b> Boards on your network are found automatically and updated without a cable.</sub></td>
+    <td width="50%"><img src="docs/screenshots/plot.png" alt="Serial plotter with three live series"><br><sub><b>Serial plotter.</b> Numbers your board prints are graphed live, one colour per value.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/upload.png" alt="Upload panel with auto-sorted results"><br><sub><b>Upload.</b> Files, folders, zips and links are identified and sorted into the right place.</sub></td>
+    <td width="50%"><img src="docs/screenshots/tools.png" alt="Board tools window"><br><sub><b>More board tools.</b> Security status, back up, reset settings, Wi-Fi setup, run from RAM, wipe.</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/screenshots/libraries.png" alt="Arduino library manager"><br><sub><b>Libraries.</b> One-click install, plus anything you've uploaded.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/python.png" alt="MicroPython project copied to the board"><br><sub><b>Python.</b> Fill in your Wi-Fi and the project is copied onto the board.</sub></td>
-    <td width="50%"><img src="docs/screenshots/tools.png" alt="Board tools window"><br><sub><b>Board tools.</b> Back up, reset settings, check security, wipe.</sub></td>
+    <td width="50%"></td>
   </tr>
 </table>
 
@@ -96,6 +119,7 @@ Then:
 
 1. Plug in an ESP32. The chip graphic turns green when the board has been identified.
 2. Click a card, then **⚡ FLASH IT**. You can also double-click a card to flash it straight away. Click the card again, the **✕**, or press **Esc** to deselect it.
+3. Use the **Board tools** row under the port to look inside the board (**🔍 What's on it**), back it up, or set up its Wi-Fi.
 
 Add `--debug` to open the web inspector, or `--self-test` to check that everything works on your computer.
 
@@ -173,6 +197,8 @@ ESPHome and PlatformIO need one extra download the first time you build one (the
 
 Your firewall may ask to allow the app the first time, because ArduinoOTA boards connect back to your computer.
 
+<p align="center"><img src="docs/screenshots/ota.png" width="720" alt="Flash over Wi-Fi window listing three boards found on the network"></p>
+
 ## Suggestions for your board
 
 When you plug a board in, the app identifies it and then reads the partition table and the start of the app that's currently running. This is a read-only check of about 100 KB that takes a few seconds. From that it works out:
@@ -206,7 +232,9 @@ The **Board tools** row sits in the board panel, right under the port: **🔍 Wh
 | 🔍 **See what's on this board** | Partition map, programs, saved settings and files (see below). Only reads. |
 | 🧽 **Wipe board** | Erases the whole flash. |
 
-### What's on this board
+After every flash, esptool reads each written region back and compares MD5 hashes. The log shows **✓ Verified** and the result says *verified ✓*.
+
+## What's on this board
 
 Press **🔍 What's on it** in the Board tools row under the port. The app connects once with esptool, loads its fast flasher stub, and reads only what it needs:
 
@@ -217,7 +245,9 @@ Press **🔍 What's on it** in the Board tools row under the port. The app conne
 
 Nothing is written to the board. It restarts into its own program when the app is done.
 
-### ESP-NOW pairing
+<p align="center"><img src="docs/screenshots/viewer.png" width="720" alt="What's on this board: flash map, running MicroPython, and the files on the board"></p>
+
+## Boards that talk to each other (ESP-NOW)
 
 When a project uses ESP-NOW (`import espnow`, `esp_now.h`, …), the app looks through its source for the link settings:
 
@@ -234,7 +264,25 @@ The selected project shows a **📶 ESP-NOW link** box with the channel, the tag
 
 **🔄 Regenerate keys** does the same without flashing: one click gives the project, and every project it pairs with, the same new random keys (same channel and tag). Flash those boards afterwards, together or one at a time.
 
-After every flash, esptool reads each written region back and compares MD5 hashes. The log shows **✓ Verified** and the result says *verified ✓*.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/espnow.png" alt="ESP-NOW link box"><br><sub>The link box on a selected project, and the summary in the log when ESP-NOW projects are uploaded.</sub></td>
+    <td width="50%"><img src="docs/screenshots/pair.png" alt="Pair boards window"><br><sub>Pairing two plugged-in boards, each with its own project.</sub></td>
+  </tr>
+</table>
+
+Keys are secrets: the app never shows them on screen or writes them to its log, only a short fingerprint so you can see which projects match. If your project's files were ever shared publicly, regenerate the keys.
+
+## Serial monitor and plotter
+
+The **SERIAL** tab opens after flashing (switch that off in the sidebar) and has an input box for the MicroPython REPL or AT commands. The **PLOT** tab graphs any numbers the board prints, up to 8 series:
+
+```
+temp:21.5,humidity:48.2,light:30     ← named values
+21.5 48.2 30                         ← or plain columns
+```
+
+<p align="center"><img src="docs/screenshots/plot.png" width="720" alt="Serial plotter graphing temperature, humidity and light"></p>
 
 ## Uploading your own files
 
@@ -268,7 +316,7 @@ library/
 | A **link** (paste it in the upload window) | GitHub repos, folders, files and releases (the release file for your chip is picked), ESP Web Tools pages and manifests, and direct `.bin` / `.zip` links. Pages built with JavaScript can't be read; paste the `.bin` link instead. |
 | Anything else | Listed as *skipped*, with the reason. |
 
-Uploads appear under **My Uploads**. Uploaded sketches also appear under Sketches, and Python projects under Python. Anything you uploaded can be removed again from inside the app. Archives are unpacked safely: paths that try to escape the folder are refused, and so are archives that would unpack to more than 1 GB.
+Uploads appear under **My Uploads**. Uploaded sketches, ESPHome and PlatformIO projects also appear under **Projects**, and Python, Espruino and Lua scripts under **Scripts**. Anything you uploaded can be removed again from inside the app. Archives are unpacked safely: paths that try to escape the folder are refused, and so are archives that would unpack to more than 1 GB.
 
 ## Adding to the built-in database
 
@@ -344,7 +392,7 @@ espnowkeys.py ESP-NOW link settings: finds channel / tag / PMK / LMK in Python a
 catalog.json  firmware + library database
 ui/           the interface (HTML/CSS/JS)
 examples/     bundled Arduino sketches and MicroPython projects
-library/      your uploads: firmware/, sketches/, micropython/, arduino-libraries/ (git-ignored)
+library/      your uploads: firmware/, sketches/, micropython/, scripts/, esphome/, platformio/, arduino-libraries/ (git-ignored)
 downloads/    cached firmware (created on first download)
 tools/        arduino-cli (downloaded when needed)
 ```
@@ -352,7 +400,8 @@ tools/        arduino-cli (downloaded when needed)
 - **Flashing** runs `esptool write-flash` with the detected chip, checks the MD5 of what was written, then hard-resets the board. Both esptool v4 and v5 command styles are supported.
 - **Compiling** runs `arduino-cli compile` with the right board ID for your chip. USB-CDC is switched on for boards using native USB, and the merged image is written at `0x0`. Build folders are cached, so recompiling is quick, and only the 8 most recent are kept.
 - **Downloads** resume where they stopped and retry if the connection drops.
-- To preview the UI in a normal browser with a simulated ESP32-S3, serve the folder (e.g. `python -m http.server`) and open `ui/index.html?demo`.
+- **Reading a board** (the viewer) uses esptool as a library over one connection: it loads the flasher stub, switches to the fast baud rate, reads the partition table, app headers, `otadata`, NVS and filesystem regions, then resets the board.
+- To preview the UI in a normal browser with a simulated ESP32-S3, serve the folder (e.g. `python -m http.server`) and open `ui/index.html?demo`. Add `&scene=viewer` (or `main`, `flash`, `sketch`, `python`, `espnow`, `pair`, `ota`, `plot`, `upload`, `libraries`, `tools`) to get the screens used for the screenshots here.
 
 ## Build the standalone apps
 
@@ -384,7 +433,7 @@ The Windows `.exe` is portable: `library/`, `downloads/` and `tools/` are create
 | | Windows 11 | macOS | Linux |
 |---|---|---|---|
 | App opens, UI renders | ✅ | ✅ (CI, Apple Silicon) | ✅ (Ubuntu, WebKitGTK and CI) |
-| Self-test (esptool, mpremote, catalog, upload sorter) | ✅ | ✅ source and packaged `.app` | ✅ source and packaged |
+| Self-test (esptool, mpremote, catalog, upload sorter) and the packaged app builds | ✅ | ✅ source and packaged `.app` (CI) | ✅ source and packaged (CI) |
 | Firmware recognition, suggestions, downloads, compiling | ✅ | not yet | not yet |
 | New firmware sources (all 33 builds resolve and download as valid images) | ✅ | not yet | not yet |
 | **On a real ESP32** (ESP32-D0WD-V3, WROOM-32, CP2102): spotting the missing USB driver, identifying the chip and reading what's on it (factory ESP-AT), full backup, compiling and flashing a sketch (MD5 verified, runs), a sketch with a `data/` folder (the board reads the file from LittleFS), run from RAM, restoring the backup | ✅ | not yet | not yet |
