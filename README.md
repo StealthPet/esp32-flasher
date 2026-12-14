@@ -14,6 +14,7 @@
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB">
   <img alt="Chips" src="https://img.shields.io/badge/ESP32-classic%20%C2%B7%20S2%20%C2%B7%20S3%20%C2%B7%20C3%20%C2%B7%20C6%20%C2%B7%20H2-E7352C">
   <img alt="esptool" src="https://img.shields.io/badge/esptool-v4%20%26%20v5-555">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-b6ff3b"></a>
 </p>
 
 ![Flashing Tasmota to an ESP32-S3](docs/screenshots/flash.png)
@@ -226,3 +227,7 @@ Board detection, firmware recognition (against real MicroPython and Tasmota imag
 
 Built on [esptool](https://github.com/espressif/esptool), [arduino-cli](https://github.com/arduino/arduino-cli), the [ESP32 Arduino core](https://github.com/espressif/arduino-esp32) and [pywebview](https://pywebview.flowrl.com/).
 Firmware is downloaded from the official [MicroPython](https://micropython.org) and [Tasmota](https://tasmota.github.io) servers. It isn't bundled here, and each project's own licence applies.
+
+## Licence
+
+[MIT](LICENSE). You're free to use, change and share this app, including in your own projects. The firmware it downloads (MicroPython, Tasmota) and the tools it uses keep their own licences.
