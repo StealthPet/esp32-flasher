@@ -1,0 +1,14 @@
+{
+  "type": "arduino",
+  "name": "OLED Hello",
+  "icon": "🖥️",
+  "category": "Displays",
+  "tagline": "Bouncing-ball demo + uptime on a 128x64 SSD1306 OLED.",
+  "description": "Drives the common 0.96\" 128x64 I2C OLED (SSD1306). Shows a title, uptime counter and a bouncing ball so you know the display works.",
+  "libraries": ["Adafruit BusIO", "Adafruit GFX Library", "Adafruit SSD1306"],
+  "options": [
+    { "key": "SDA_PIN",   "label": "SDA pin",     "type": "int", "default": -1, "hint": "-1 = board default" },
+    { "key": "SCL_PIN",   "label": "SCL pin",     "type": "int", "default": -1, "hint": "-1 = board default" },
+    { "key": "OLED_ADDR", "label": "I2C address", "type": "hex", "default": "0x3C", "hint": "use I2C Scanner if unsure" }
+  ]
+}

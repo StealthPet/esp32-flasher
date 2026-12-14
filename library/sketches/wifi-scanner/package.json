@@ -1,0 +1,9 @@
+{
+  "type": "arduino",
+  "name": "Wi-Fi Scanner",
+  "icon": "📡",
+  "category": "Wi-Fi",
+  "tagline": "Lists every Wi-Fi network in range with signal bars.",
+  "description": "Scans the 2.4 GHz band every 10 seconds and prints each network's name, signal strength, channel and security to the serial monitor.",
+  "chips": ["esp32", "esp32s2", "esp32s3", "esp32c3", "esp32c6"]
+}

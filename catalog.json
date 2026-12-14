@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "_comment": "Firmware + library database for ESP32 Flasher. Firmware 'builds' are keyed by chip (esp32, esp32s2, esp32s3, esp32c3, esp32c6, esp32h2). A build either has a fixed 'url', or a 'page' + 'pattern' that is scraped for the newest matching file. Downloads are cached in downloads/ so they work offline afterwards.",
+
+  "firmware": [
+    {
+      "id": "micropython",
+      "name": "MicroPython",
+      "category": "Programming",
+      "icon": "🐍",
+      "tagline": "Python 3 on the chip. Code over USB with Thonny.",
+      "description": "Lean Python 3 interpreter. After flashing, connect with Thonny or mpremote and write Python directly on the board - no compiling needed.",
+      "homepage": "https://micropython.org",
+      "erase": true,
+      "builds": {
+        "esp32":   { "page": "https://micropython.org/download/ESP32_GENERIC/",    "pattern": "/resources/firmware/ESP32_GENERIC-\\d{8}-v[\\d.]+\\.bin",    "base": "https://micropython.org", "offset": "0x1000" },
+        "esp32s2": { "page": "https://micropython.org/download/ESP32_GENERIC_S2/", "pattern": "/resources/firmware/ESP32_GENERIC_S2-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x1000" },
+        "esp32s3": { "page": "https://micropython.org/download/ESP32_GENERIC_S3/", "pattern": "/resources/firmware/ESP32_GENERIC_S3-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x0" },
+        "esp32c3": { "page": "https://micropython.org/download/ESP32_GENERIC_C3/", "pattern": "/resources/firmware/ESP32_GENERIC_C3-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x0" },
+        "esp32c6": { "page": "https://micropython.org/download/ESP32_GENERIC_C6/", "pattern": "/resources/firmware/ESP32_GENERIC_C6-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x0" }
+      }
+    },
+    {
+      "id": "tasmota",
+      "name": "Tasmota",
+      "category": "Smart Home",
+      "icon": "🏠",
+      "tagline": "Turn any board into a Wi-Fi smart-home device.",
+      "description": "Open-source home automation firmware. After flashing, join the 'tasmota-XXXX' Wi-Fi hotspot and open 192.168.4.1 to connect it to your network. Works with Home Assistant, MQTT and Alexa.",
+      "homepage": "https://tasmota.github.io",
+      "erase": true,
+      "builds": {
+        "esp32":   { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32.factory.bin",   "offset": "0x0" },
+        "esp32s2": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32s2.factory.bin", "offset": "0x0" },
+        "esp32s3": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32s3.factory.bin", "offset": "0x0" },
+        "esp32c3": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32c3.factory.bin", "offset": "0x0" },
+        "esp32c6": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32c6.factory.bin", "offset": "0x0" }
+      }
+    },
+    {
+      "id": "tasmota-bluetooth",
+      "name": "Tasmota Bluetooth",
+      "category": "Smart Home",
+      "icon": "📡",
+      "tagline": "Tasmota + BLE sensor gateway (Xiaomi, etc.).",
+      "description": "Tasmota build with Bluetooth Low Energy support - reads BLE thermometers and sensors and forwards them over Wi-Fi/MQTT.",
+      "homepage": "https://tasmota.github.io/docs/Bluetooth/",
+      "erase": true,
+      "builds": {
+        "esp32": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32-bluetooth.factory.bin", "offset": "0x0" }
+      }
+    },
+    {
+      "id": "tasmota-webcam",
+      "name": "Tasmota Webcam",
+      "category": "Camera",
+      "icon": "📷",
+      "tagline": "Wi-Fi camera stream for ESP32-CAM boards.",
+      "description": "Tasmota build for ESP32-CAM / AI-Thinker style boards. Streams the camera over Wi-Fi and integrates with home automation.",
+      "homepage": "https://tasmota.github.io/docs/Tasmota-WebCam/",
+      "erase": true,
+      "builds": {
+        "esp32": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32-webcam.factory.bin", "offset": "0x0" }
+      }
+    },
+    {
+      "id": "tasmota-display",
+      "name": "Tasmota Display",
+      "category": "Displays",
+      "icon": "🖥️",
+      "tagline": "Tasmota with drivers for OLED / TFT / e-paper.",
+      "description": "Tasmota build with universal display driver support for SSD1306, ST7789, ILI9341, e-paper and more.",
+      "homepage": "https://tasmota.github.io/docs/Displays/",
+      "erase": true,
+      "builds": {
+        "esp32": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32-display.factory.bin", "offset": "0x0" }
+      }
+    },
+    {
+      "id": "tasmota-lvgl",
+      "name": "Tasmota LVGL",
+      "category": "Displays",
+      "icon": "🎛️",
+      "tagline": "Touchscreen UIs with the LVGL graphics engine.",
+      "description": "Tasmota build bundling LVGL and Berry scripting for building touch-screen dashboards on ESP32 display boards.",
+      "homepage": "https://tasmota.github.io/docs/LVGL/",
+      "erase": true,
+      "builds": {
+        "esp32": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32-lvgl.factory.bin", "offset": "0x0" }
+      }
+    },
+    {
+      "id": "tasmota-ir",
+      "name": "Tasmota IR",
+      "category": "Smart Home",
+      "icon": "🔴",
+      "tagline": "Universal infrared remote / AC controller.",
+      "description": "Tasmota build with full IRremoteESP8266 protocol support. Add an IR LED/receiver to control TVs and air conditioners over Wi-Fi.",
+      "homepage": "https://tasmota.github.io/docs/Tasmota-IR/",
+      "erase": true,
+      "builds": {
+        "esp32": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32-ir.factory.bin", "offset": "0x0" }
+      }
+    },
+    {
+      "id": "tasmota-solo1",
+      "name": "Tasmota Solo1",
+      "category": "Smart Home",
+      "icon": "1️⃣",
+      "tagline": "Tasmota for single-core ESP32 (e.g. Sonoff, Shelly).",
+      "description": "Tasmota build for single-core ESP32-SOLO1 chips used in some commercial smart plugs and switches.",
+      "homepage": "https://tasmota.github.io",
+      "erase": true,
+      "builds": {
+        "esp32": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32solo1.factory.bin", "offset": "0x0" }
+      }
+    }
+  ],
+
+  "libraries": [
+    { "name": "Adafruit NeoPixel",          "category": "LEDs",          "description": "Drive WS2812 / NeoPixel RGB LED strips and rings." },
+    { "name": "FastLED",                    "category": "LEDs",          "description": "High-performance animations for addressable LED strips." },
+    { "name": "Adafruit DotStar",           "category": "LEDs",          "description": "Drive APA102 / DotStar SPI LED strips." },
+
+    { "name": "Adafruit SSD1306",           "category": "Displays",      "description": "128x64 / 128x32 monochrome OLED displays.", "depends": ["Adafruit GFX Library", "Adafruit BusIO"] },
+    { "name": "Adafruit SH110X",            "category": "Displays",      "description": "SH1106 / SH1107 monochrome OLED displays." },
+    { "name": "Adafruit GFX Library",       "category": "Displays",      "description": "Core graphics (text, shapes, bitmaps) for Adafruit displays." },
+    { "name": "Adafruit ST7735 and ST7789 Library", "category": "Displays", "description": "Small colour TFT displays (ST7735 / ST7789)." },
+    { "name": "Adafruit ILI9341",           "category": "Displays",      "description": "2.4\" - 3.2\" ILI9341 colour TFT displays." },
+    { "name": "TFT_eSPI",                   "category": "Displays",      "description": "Very fast TFT driver for many SPI displays (configure User_Setup.h)." },
+    { "name": "LovyanGFX",                  "category": "Displays",      "description": "Fast graphics for ESP32 LCDs incl. many dev boards out of the box." },
+    { "name": "U8g2",                       "category": "Displays",      "description": "Huge library of monochrome LCD/OLED drivers and fonts." },
+    { "name": "LiquidCrystal I2C",          "category": "Displays",      "description": "16x2 / 20x4 character LCDs with an I2C backpack." },
+    { "name": "lvgl",                       "category": "Displays",      "description": "Full GUI toolkit (buttons, charts, touch) for colour displays." },
+
+    { "name": "DHT sensor library",         "category": "Sensors",       "description": "DHT11 / DHT22 temperature & humidity sensors.", "depends": ["Adafruit Unified Sensor"] },
+    { "name": "Adafruit Unified Sensor",    "category": "Sensors",       "description": "Common sensor abstraction required by many Adafruit drivers." },
+    { "name": "Adafruit BME280 Library",    "category": "Sensors",       "description": "BME280 temperature, humidity and pressure sensor." },
+    { "name": "Adafruit AHTX0",             "category": "Sensors",       "description": "AHT10 / AHT20 temperature & humidity sensors." },
+    { "name": "Adafruit MPU6050",           "category": "Sensors",       "description": "MPU6050 accelerometer + gyroscope." },
+    { "name": "Adafruit INA219",            "category": "Sensors",       "description": "INA219 current / voltage / power monitor." },
+    { "name": "Adafruit TCS34725",          "category": "Sensors",       "description": "TCS34725 RGB colour sensor." },
+    { "name": "BH1750",                     "category": "Sensors",       "description": "BH1750 digital light (lux) sensor." },
+    { "name": "OneWire",                    "category": "Sensors",       "description": "1-Wire bus protocol (needed for DS18B20)." },
+    { "name": "DallasTemperature",          "category": "Sensors",       "description": "DS18B20 waterproof temperature probes.", "depends": ["OneWire"] },
+    { "name": "HX711",                      "category": "Sensors",       "description": "HX711 load-cell / weighing-scale amplifier." },
+    { "name": "TinyGPSPlus",                "category": "Sensors",       "description": "Parse NMEA sentences from GPS modules." },
+    { "name": "MFRC522",                    "category": "Sensors",       "description": "RC522 RFID / NFC card reader." },
+    { "name": "RTClib",                     "category": "Sensors",       "description": "DS3231 / DS1307 real-time clock modules." },
+
+    { "name": "ESP32Servo",                 "category": "Motors & I/O",  "description": "Control hobby servo motors from ESP32 pins." },
+    { "name": "AccelStepper",               "category": "Motors & I/O",  "description": "Smooth acceleration control for stepper motors." },
+    { "name": "Adafruit PWM Servo Driver Library", "category": "Motors & I/O", "description": "PCA9685 16-channel PWM / servo driver board." },
+    { "name": "IRremoteESP8266",            "category": "Motors & I/O",  "description": "Send & receive IR remote codes (TVs, air conditioners)." },
+    { "name": "Keypad",                     "category": "Motors & I/O",  "description": "Matrix keypads (4x4, 3x4)." },
+    { "name": "Bounce2",                    "category": "Motors & I/O",  "description": "Reliable debounced push-button reading." },
+    { "name": "Button2",                    "category": "Motors & I/O",  "description": "Click, double-click and long-press button events." },
+    { "name": "ESP32Encoder",               "category": "Motors & I/O",  "description": "Rotary / quadrature encoders using ESP32 hardware counters." },
+    { "name": "PCF8574",                    "category": "Motors & I/O",  "description": "PCF8574 I2C 8-bit GPIO expander." },
+
+    { "name": "WiFiManager",                "category": "Networking",    "description": "Captive portal to set Wi-Fi credentials from your phone." },
+    { "name": "PubSubClient",               "category": "Networking",    "description": "Lightweight MQTT client." },
+    { "name": "Adafruit MQTT Library",      "category": "Networking",    "description": "MQTT client with Adafruit IO helpers." },
+    { "name": "ArduinoJson",                "category": "Networking",    "description": "Fast, efficient JSON parsing and generation." },
+    { "name": "WebSockets",                 "category": "Networking",    "description": "WebSocket server and client." },
+    { "name": "NTPClient",                  "category": "Networking",    "description": "Get the time from internet NTP servers." },
+    { "name": "ElegantOTA",                 "category": "Networking",    "description": "Upload new firmware over Wi-Fi from a web page." },
+    { "name": "UniversalTelegramBot",       "category": "Networking",    "description": "Build Telegram chat bots on the ESP32." },
+    { "name": "ThingSpeak",                 "category": "Networking",    "description": "Log sensor data to ThingSpeak cloud charts." },
+    { "name": "Blynk",                      "category": "Networking",    "description": "Phone-app dashboards for your project." },
+    { "name": "ESP Mail Client",            "category": "Networking",    "description": "Send and read email (SMTP / IMAP)." },
+
+    { "name": "NimBLE-Arduino",             "category": "Bluetooth",     "description": "Lighter, faster Bluetooth LE stack for ESP32." },
+    { "name": "ESP32-BLE-Gamepad",          "category": "Bluetooth",     "description": "Make the ESP32 a Bluetooth game controller." }
+  ]
+}

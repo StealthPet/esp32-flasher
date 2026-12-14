@@ -1,0 +1,8 @@
+{
+  "type": "arduino",
+  "name": "Chip Inspector",
+  "icon": "🔍",
+  "category": "Basics",
+  "tagline": "Prints everything about your chip to the serial monitor.",
+  "description": "Reports chip model, revision, cores, CPU speed, flash, PSRAM, free memory, MAC address and internal temperature every 5 seconds. Great for checking what you actually bought."
+}

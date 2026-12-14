@@ -1,0 +1,14 @@
+{
+  "type": "arduino",
+  "name": "Hotspot Control Panel",
+  "icon": "🛜",
+  "category": "Wi-Fi",
+  "tagline": "Board makes its own Wi-Fi. No router needed.",
+  "description": "The ESP32 creates its own Wi-Fi hotspot. Connect your phone to it and open 192.168.4.1 to switch a pin on/off. Perfect for projects away from home Wi-Fi.",
+  "chips": ["esp32", "esp32s2", "esp32s3", "esp32c3", "esp32c6"],
+  "options": [
+    { "key": "AP_NAME", "label": "Hotspot name",     "type": "text", "default": "ESP32-Lab" },
+    { "key": "AP_PASS", "label": "Hotspot password", "type": "text", "default": "flashlab123", "hint": "8+ characters, or empty for open" },
+    { "key": "OUT_PIN", "label": "Switched pin",     "type": "int",  "default": -1, "hint": "-1 = built-in LED" }
+  ]
+}

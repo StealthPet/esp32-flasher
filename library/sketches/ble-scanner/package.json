@@ -1,0 +1,10 @@
+{
+  "type": "arduino",
+  "name": "Bluetooth Scanner",
+  "icon": "🔵",
+  "category": "Bluetooth",
+  "tagline": "Finds nearby Bluetooth LE devices and their signal.",
+  "description": "Scans for Bluetooth Low Energy devices (phones, watches, trackers, sensors) for 5 seconds at a time and prints their name, address and signal strength.",
+  "chips": ["esp32", "esp32s3", "esp32c3", "esp32c6", "esp32h2"],
+  "partition": "huge_app"
+}

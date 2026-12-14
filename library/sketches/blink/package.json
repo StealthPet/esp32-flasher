@@ -1,0 +1,12 @@
+{
+  "type": "arduino",
+  "name": "Blink",
+  "icon": "💡",
+  "category": "Basics",
+  "tagline": "The hello-world of hardware. Proves your board works.",
+  "description": "Blinks the on-board LED (or any pin you choose) and prints a heartbeat to the serial monitor.",
+  "options": [
+    { "key": "LED_PIN",  "label": "LED pin",          "type": "int", "default": -1,  "hint": "-1 = the board's built-in LED" },
+    { "key": "BLINK_MS", "label": "Blink speed (ms)", "type": "int", "default": 500 }
+  ]
+}

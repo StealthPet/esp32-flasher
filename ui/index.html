@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 Flasher</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true">
+  <div class="glow g1"></div><div class="glow g2"></div><div class="glow g3"></div>
+  <div class="horizon"></div>
+  <div class="floor"></div>
+</div>
+
+<div class="app">
+  <!-- ============================ SIDEBAR ============================ -->
+  <aside class="side">
+    <div class="brand">
+      <div class="bolt">⚡</div>
+      <div>
+        <div class="word"><b>ESP32</b><i>FLASHER</i></div>
+        <div class="slogan">plug · pick · zap</div>
+      </div>
+    </div>
+
+    <section class="device panel" id="device" data-state="scanning">
+      <div class="chip-stage">
+        <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+        <svg class="chip" viewBox="0 0 200 200" id="chipSvg">
+          <defs>
+            <linearGradient id="die" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#2a2050"/><stop offset="1" stop-color="#120d24"/>
+            </linearGradient>
+          </defs>
+          <g id="pins"></g>
+          <rect class="body" x="38" y="38" width="124" height="124" rx="16"/>
+          <rect x="56" y="56" width="88" height="88" rx="9" fill="url(#die)" class="die"/>
+          <circle cx="54" cy="54" r="4" class="dot"/>
+          <text x="100" y="98" class="chip-text" id="chipText">????</text>
+          <text x="100" y="118" class="chip-sub" id="chipSub">no board</text>
+        </svg>
+      </div>
+      <div class="chip-name" id="chipName">Looking for boards…</div>
+      <div class="chip-desc" id="chipDesc">Plug an ESP32 into USB</div>
+
+      <div class="port-row">
+        <select id="portSel" title="Serial port"></select>
+        <button class="icon-btn" id="identifyBtn" title="Identify board">↻</button>
+      </div>
+
+      <dl class="specs" id="specs">
+        <div><dt>MAC</dt><dd id="specMac">—</dd></div>
+        <div><dt>Flash</dt><dd id="specFlash">—</dd></div>
+        <div><dt>PSRAM</dt><dd id="specPsram">—</dd></div>
+        <div><dt>USB</dt><dd id="specUsb">—</dd></div>
+      </dl>
+    </section>
+
+    <section class="panel knobs">
+      <div class="knob-title">Upload speed</div>
+      <div class="seg-ctl" id="baudCtl">
+        <button data-baud="115200">115k</button>
+        <button data-baud="460800">460k</button>
+        <button data-baud="921600">921k</button>
+      </div>
+      <label class="switch"><input type="checkbox" id="optAutoId"><span></span>Auto-detect new boards</label>
+      <label class="switch"><input type="checkbox" id="optMonitor"><span></span>Open serial monitor after flash</label>
+    </section>
+
+    <section class="tools">
+      <button class="ghost-btn up" id="uploadBtn"><span>⤒</span>Upload to library<small>.bin · .ino · .zip · folders</small></button>
+      <div class="tool-row">
+        <button class="ghost-btn" id="dlAllBtn" title="Download every firmware so it works offline"><span>⬇</span>Get all firmware</button>
+        <button class="ghost-btn" id="eraseBtn" title="Erase the board's entire flash"><span>🧽</span>Wipe board</button>
+      </div>
+    </section>
+  </aside>
+
+  <!-- ============================ MAIN ============================ -->
+  <main class="main">
+    <header class="top">
+      <nav class="tabs" id="tabs">
+        <button data-tab="firmware" class="on">Firmware <em id="cntFirmware">0</em></button>
+        <button data-tab="sketch">Sketches <em id="cntSketch">0</em></button>
+        <button data-tab="custom">My Uploads <em id="cntCustom">0</em></button>
+        <button data-tab="libraries">Libraries <em id="cntLibs">0</em></button>
+      </nav>
+      <div class="search"><span>⌕</span><input id="search" placeholder="Search…" autocomplete="off"></div>
+    </header>
+
+    <div class="filters" id="filters"></div>
+    <div class="suggest" id="suggest" hidden></div>
+    <div class="banner" id="banner" hidden></div>
+
+    <div class="content" id="content">
+      <div class="cards" id="cards"></div>
+      <div class="libs" id="libs" hidden></div>
+    </div>
+
+    <!-- ============================ DECK ============================ -->
+    <section class="deck">
+      <div class="pad panel" id="pad">
+        <div class="pad-scroll">
+          <div class="pad-head">
+            <div class="pad-icon" id="padIcon">❔</div>
+            <div class="pad-titles">
+              <div class="pad-name" id="padName">Pick something to flash</div>
+              <div class="pad-fit" id="padFit">Choose a firmware or sketch above</div>
+            </div>
+            <button class="link-btn" id="padLink" hidden>docs ↗</button>
+          </div>
+          <p class="pad-desc" id="padDesc"></p>
+          <div class="pad-libs" id="padLibs"></div>
+          <form class="pad-opts" id="padOpts" autocomplete="off"></form>
+          <label class="switch small"><input type="checkbox" id="optErase"><span></span>Wipe flash before writing</label>
+        </div>
+        <div class="meter-wrap">
+          <div class="meter-label"><span id="stageText">Ready when you are</span><b id="stagePct"></b></div>
+          <div class="meter" id="meter"></div>
+        </div>
+        <button class="zap" id="zapBtn" disabled>
+          <span class="zap-bolt">⚡</span><span class="zap-text" id="zapText">FLASH IT</span>
+          <span class="zap-why" id="zapWhy">plug in a board</span>
+        </button>
+      </div>
+
+      <div class="term panel">
+        <div class="term-tabs">
+          <button data-term="log" class="on">LOG</button>
+          <button data-term="serial">SERIAL <i class="led" id="serialLed"></i></button>
+          <div class="term-actions">
+            <select id="monBaud" title="Monitor baud">
+              <option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option>
+            </select>
+            <button id="monToggle" class="mini">connect</button>
+            <button id="termClear" class="mini">clear</button>
+          </div>
+        </div>
+        <div class="screen" id="logScreen"></div>
+        <div class="screen" id="serialScreen" hidden></div>
+        <form class="term-input" id="serialForm" hidden>
+          <span>›</span><input id="serialInput" placeholder="send to board…" autocomplete="off">
+        </form>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- upload modal -->
+<div class="modal" id="uploadModal" hidden>
+  <div class="modal-card panel upload-card">
+    <h2>Upload to library <span>auto-sorted</span></h2>
+    <div class="dropzone" id="dropzone">
+      <div class="dz-icon">⤒</div>
+      <b>Drop files or folders anywhere in the window</b>
+      <small>.bin firmware · .ino sketches · .zip archives · Arduino libraries · whole project folders</small>
+      <div class="dz-btns">
+        <button class="solid-btn" id="upFiles">Choose files…</button>
+        <button class="ghost-btn slim" id="upFolder">Choose a folder…</button>
+      </div>
+    </div>
+    <div class="sort-map">
+      <div style="--c:var(--pink)"><span>💾</span><b>Firmware</b><i>library/firmware</i><small>chip &amp; flash address read from the file</small></div>
+      <div style="--c:var(--cyan)"><span>🧪</span><b>Sketches</b><i>library/sketches</i><small>built for your board when you flash</small></div>
+      <div style="--c:var(--lime)"><span>📚</span><b>Libraries</b><i>library/arduino-libraries</i><small>used automatically by sketches</small></div>
+    </div>
+    <div class="up-results" id="upResults" hidden></div>
+    <div class="modal-actions">
+      <button class="ghost-btn slim" id="upOpenFolder">📂 Open library folder</button>
+      <button class="solid-btn" id="upDone">Done</button>
+    </div>
+  </div>
+</div>
+<div class="drop-overlay" id="dropOverlay" hidden><div><span>⤒</span>Drop to add to your library</div></div>
+
+<div class="toasts" id="toasts"></div>
+<canvas id="confetti"></canvas>
+
+<script src="app.js"></script>
+</body>
+</html>

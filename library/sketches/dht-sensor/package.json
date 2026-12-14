@@ -1,0 +1,13 @@
+{
+  "type": "arduino",
+  "name": "Temperature & Humidity",
+  "icon": "🌡️",
+  "category": "Sensors",
+  "tagline": "Reads a DHT11 / DHT22 sensor every 2 seconds.",
+  "description": "Wire a DHT11 or DHT22 (AM2302) data pin to the GPIO below (plus 3.3V and GND). Temperature, humidity and heat index stream to the serial monitor.",
+  "libraries": ["Adafruit Unified Sensor", "DHT sensor library"],
+  "options": [
+    { "key": "DHT_PIN",   "label": "Data pin",     "type": "int", "default": 4 },
+    { "key": "DHT_MODEL", "label": "Sensor model", "type": "int", "default": 22, "hint": "11 = DHT11, 22 = DHT22" }
+  ]
+}

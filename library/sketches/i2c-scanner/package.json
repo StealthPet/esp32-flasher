@@ -1,0 +1,12 @@
+{
+  "type": "arduino",
+  "name": "I2C Scanner",
+  "icon": "🔎",
+  "category": "Tools",
+  "tagline": "Finds the address of every I2C device you wired up.",
+  "description": "Probes all 127 I2C addresses every 5 seconds and names common parts (OLEDs, BME280, MPU6050, RTCs...). Use it to check wiring before writing code.",
+  "options": [
+    { "key": "SDA_PIN", "label": "SDA pin", "type": "int", "default": -1, "hint": "-1 = board default" },
+    { "key": "SCL_PIN", "label": "SCL pin", "type": "int", "default": -1, "hint": "-1 = board default" }
+  ]
+}

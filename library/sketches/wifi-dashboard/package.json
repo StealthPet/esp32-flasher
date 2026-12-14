@@ -1,0 +1,15 @@
+{
+  "type": "arduino",
+  "name": "Wi-Fi Dashboard",
+  "icon": "📶",
+  "category": "Wi-Fi",
+  "tagline": "Joins your Wi-Fi and serves a live control page.",
+  "description": "Connects to your network and hosts a web dashboard at http://<name>.local (address also shown in the serial monitor) with live uptime, signal, memory, temperature and an LED toggle.",
+  "chips": ["esp32", "esp32s2", "esp32s3", "esp32c3", "esp32c6"],
+  "options": [
+    { "key": "WIFI_SSID", "label": "Wi-Fi name",     "type": "text",     "required": true, "placeholder": "MyHomeWiFi" },
+    { "key": "WIFI_PASS", "label": "Wi-Fi password", "type": "password", "placeholder": "not saved to disk" },
+    { "key": "HOSTNAME",  "label": "Device name",    "type": "text",     "default": "esp32", "hint": "open http://<name>.local" },
+    { "key": "LED_PIN",   "label": "LED pin",        "type": "int",      "default": -1, "hint": "-1 = built-in LED" }
+  ]
+}
