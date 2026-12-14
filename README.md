@@ -50,7 +50,7 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
 | 🧰 **Board tools** | **Back up** a board's whole flash so you can put it back exactly as it was, **reset saved settings** (Wi-Fi passwords, preferences) without touching the program, see whether **flash encryption / secure boot** are on, or **wipe** it. |
 | ✓ **Verified writes** | Every flash is read back and checked against the file (MD5), and the app tells you it matched. |
 | 🖥️ **Serial monitor and plotter** | Opens after flashing so you can watch the board boot, and has an input box for the REPL or AT commands. The **PLOT** tab graphs numbers the board prints (`temp:21.5,hum:40` or plain columns), like Arduino's Serial Plotter. |
-| 🔍 **See what's on a board** | The 🔍 button next to the port shows a map of the board's flash: each program with its name, version, build date and how full its slot is, which one is running, the saved settings (passwords and keys hidden), and the files in LittleFS or SPIFFS, which you can preview or copy off. Read-only, over one connection, in a few seconds. |
+| 🔍 **See what's on a board** | **🔍 What's on it** (in the Board tools row under the port) shows a map of the board's flash: each program with its name, version, build date and how full its slot is, which one is running, the saved settings (passwords and keys hidden), and the files in LittleFS or SPIFFS, which you can preview or copy off. Read-only, over one connection, in a few seconds. |
 | 🔗 **ESP-NOW pairing** | Projects that talk board-to-board over ESP-NOW are scanned for their channel, tag and keys (PMK / LMK). The app shows which projects pair with each other and warns about example or guessable keys. **Pair boards** flashes every plugged-in board with its own project (a transmitter and a receiver, say) after writing the same new random keys into each one. |
 | 🔁 **Many boards at once** | With several boards plugged in, tick *Flash all connected boards* to put the same thing on every one. |
 | 🩺 **Errors explained** | Common failures come with a plain-English fix, such as *"hold the BOOT button"* or *"close Arduino IDE, it's using the port"*. On Windows, a board whose USB chip has no driver is spotted and you get a link to the right driver. |
@@ -194,7 +194,7 @@ Click a suggestion to jump straight to it. After you flash or wipe the board, th
 
 ## Board tools
 
-Click **🧰 Board tools** in the sidebar. Ideas borrowed from Espressif's [esp-serial-flasher](https://github.com/espressif/esp-serial-flasher):
+The **Board tools** row sits in the board panel, right under the port: **🔍 What's on it**, **💾 Back up**, **📶 Wi-Fi**, and **🧰 More…** for everything else. Ideas borrowed from Espressif's [esp-serial-flasher](https://github.com/espressif/esp-serial-flasher):
 
 | Tool | What it does |
 |---|---|
@@ -208,7 +208,7 @@ Click **🧰 Board tools** in the sidebar. Ideas borrowed from Espressif's [esp-
 
 ### What's on this board
 
-Press **🔍** next to the port (or *See what's on this board* in Board tools). The app connects once with esptool, loads its fast flasher stub, and reads only what it needs:
+Press **🔍 What's on it** in the Board tools row under the port. The app connects once with esptool, loads its fast flasher stub, and reads only what it needs:
 
 - **Flash map**: bootloader, partition table and every partition, coloured by type, with the used part of each program slot shaded.
 - **Programs**: firmware name and version (MicroPython, Tasmota, ESPHome, WLED, ESP-AT, Arduino and so on), the project name, build date and ESP-IDF version from the app's description block, its size, and which slot is running (from `otadata`).
@@ -231,6 +231,8 @@ PROJECT_LMK = bytes.fromhex("5c3e0b77...")          # or  #define LMK "...16 cha
 The selected project shows a **📶 ESP-NOW link** box with the channel, the tag, a short fingerprint of each key (never the key itself), which projects in your library share the same settings, and warnings about example keys like `pmk1234567890123`, keys that are typed text or one repeated byte, a PMK equal to the LMK, or a missing PMK / LMK. Flashing an ESP-NOW project prints the same summary in the log.
 
 **🔗 Pair boards…** lists every board that's plugged in and lets you choose a project for each: different ones (transmitter and receiver) or the same one everywhere. The app checks that every board answers, writes the same keys into each project, then flashes the boards one after another. The keys are new random ones from the operating system's secure random generator, or copied from a project you pick, and you can move the link to a different Wi-Fi channel at the same time. Only the existing key lines change and they keep their format, so `settings.py` stays your code. Only the app's copy in `library/` changes; the files you uploaded from are left alone, and **Show the lines** gives you the new lines to paste back into your own copy.
+
+**🔄 Regenerate keys** does the same without flashing: one click gives the project, and every project it pairs with, the same new random keys (same channel and tag). Flash those boards afterwards, together or one at a time.
 
 After every flash, esptool reads each written region back and compares MD5 hashes. The log shows **✓ Verified** and the result says *verified ✓*.
 

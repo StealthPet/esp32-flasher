@@ -52,7 +52,14 @@
       <div class="port-row">
         <select id="portSel" title="Serial port"></select>
         <button class="icon-btn" id="identifyBtn" title="Identify board">↻</button>
-        <button class="icon-btn" id="viewBtn" title="See what's on this board">🔍</button>
+      </div>
+
+      <div class="board-menu" id="boardMenu">
+        <div class="board-menu-title">Board tools</div>
+        <button type="button" id="viewBtn" title="Programs, partitions, saved settings and files. Only reads."><span>🔍</span>What's on it</button>
+        <button type="button" id="bmBackup" title="Save the whole flash so you can restore it later"><span>💾</span>Back up</button>
+        <button type="button" id="bmWifi" title="Send Wi-Fi details to the board over USB (Improv)"><span>📶</span>Wi-Fi</button>
+        <button type="button" id="toolsBtn" class="more" title="Security, reset settings, run from RAM, wipe"><span>🧰</span>More…</button>
       </div>
 
       <dl class="specs" id="specs">
@@ -76,10 +83,7 @@
 
     <section class="tools">
       <button class="ghost-btn up" id="uploadBtn"><span>⤒</span>Upload to library<small>.bin · .ino · .py · .yaml · links</small></button>
-      <div class="tool-row">
-        <button class="ghost-btn" id="dlAllBtn" title="Download every firmware so it works offline"><span>⬇</span>Get all firmware</button>
-        <button class="ghost-btn" id="toolsBtn" title="Back up, reset settings, security, wipe"><span>🧰</span>Board tools</button>
-      </div>
+      <button class="ghost-btn slim-row" id="dlAllBtn" title="Download every firmware so it works offline"><span>⬇</span>Get all firmware (for offline use)</button>
     </section>
   </aside>
 

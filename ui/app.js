@@ -222,7 +222,7 @@ function renderPorts() {
     sel.append(h("option", { value: p.device, selected: p.device === S.port }, label));
   }
   sel.disabled = !S.ports.length;
-  $("#identifyBtn").disabled = !S.port || !!S.busy; $("#viewBtn").disabled = !S.port || !!S.busy;
+  $("#identifyBtn").disabled = !S.port || !!S.busy; ["#viewBtn", "#bmBackup", "#bmWifi"].forEach(b => $(b).disabled = !S.port || !!S.busy);
 }
 
 function renderDevice() {
@@ -252,7 +252,7 @@ function renderDevice() {
   $("#specFlash").textContent = dev ? dev.flash : "—";
   $("#specPsram").textContent = dev ? (dev.psram ? "yes" : "no") : "—";
   $("#specUsb").textContent = p ? p.bridge.replace("Espressif ", "") : "—";
-  $("#identifyBtn").disabled = !S.port || !!S.busy; $("#viewBtn").disabled = !S.port || !!S.busy;
+  $("#identifyBtn").disabled = !S.port || !!S.busy; ["#viewBtn", "#bmBackup", "#bmWifi"].forEach(b => $(b).disabled = !S.port || !!S.busy);
   renderSuggest();
 }
 
@@ -484,7 +484,7 @@ function renderKnobs() {
 function renderTools() {
   $("#dlAllBtn").disabled = !!S.busy;
   if (!$("#toolsModal").hidden) renderTools();
-  $("#identifyBtn").disabled = !S.port || !!S.busy; $("#viewBtn").disabled = !S.port || !!S.busy;
+  $("#identifyBtn").disabled = !S.port || !!S.busy; ["#viewBtn", "#bmBackup", "#bmWifi"].forEach(b => $(b).disabled = !S.port || !!S.busy);
   renderBanner();
 }
 
@@ -719,6 +719,8 @@ function renderNow(it) {
   const lines = h("pre", { hidden: true });
   box.append(h("div", { class: "now-actions" },
     n.editable ? h("button", { class: "solid-btn slim", type: "button", disabled: !!S.busy, onclick: () => openKeys(it) }, "🔗 Pair boards…") : null,
+    n.editable ? h("button", { class: "ghost-btn slim", type: "button", disabled: !!S.busy, title: "New random keys for this project and the ones it pairs with. Flash the boards afterwards.",
+      onclick: () => regenKeys(it) }, "🔄 Regenerate keys") : null,
     h("button", { class: "ghost-btn slim", type: "button", onclick: async ev => {
       if (!lines.hidden) { lines.hidden = true; ev.target.textContent = "Show the lines"; return; }
       const r = await API.espnow_lines(it.id); if (!r || !r.ok) { toast("ESP-NOW", (r && r.error) || "Couldn't read them.", "err"); return; }
@@ -758,6 +760,20 @@ function openKeys(it) {
   $("#keysStatus").textContent = ""; $("#keysStatus").className = "wifi-status"; $("#keysGo").disabled = false;
   $("#pairGo").textContent = "🔗 Pair and flash";
   $("#keysModal").hidden = false;
+}
+async function regenKeys(it) {
+  const n = it.espnow;
+  const group = [it, ...n.paired.map(p => S.items.find(x => x.id === p.id)).filter(x => x && x.espnow && x.espnow.editable)];
+  const names = group.map(x => x.name);
+  if (!confirm(`Make new random ESP-NOW keys for ${names.join(" and ")}?\n\n`
+    + (group.length > 1 ? "They all get the same new keys, so they still pair with each other. " : "")
+    + "Boards running the old keys won't hear them any more, so flash "
+    + (group.length > 1 ? "every one of these boards" : "this board") + " again afterwards.\n\n"
+    + "To flash them now in one go, use Pair boards instead.")) return;
+  const r = await API.espnow_new_keys(group.map(x => x.id), "keep", null);
+  if (!r || !r.ok) { toast("ESP-NOW", (r && r.error) || "Couldn't make new keys.", "err"); return; }
+  toast("🔄 New keys made", `${names.join(" and ")} now share fingerprint ${r.fp}. Flash ${group.length > 1 ? "each board" : "the board"} again.`, "ok", 9000);
+  setTerm("log");
 }
 async function pairBoards() {
   if (S.busy === "Pairing") { API.cancel(); return; }
@@ -979,6 +995,8 @@ function bindUI() {
   $("#toolsModal").addEventListener("click", e => { if (e.target.id === "toolsModal") closeTools(); });
   $("#tBackup").addEventListener("click", () => { closeTools(); setTerm("log"); run(API.backup(S.port)); });
   $("#viewBtn").addEventListener("click", openView);
+  $("#bmBackup").addEventListener("click", () => $("#tBackup").click());
+  $("#bmWifi").addEventListener("click", () => $("#tWifi").click());
   $("#tView").addEventListener("click", () => { closeTools(); openView(); });
   $("#viewClose").addEventListener("click", closeView);
   $("#viewAgain").addEventListener("click", () => { S.boardFiles = {}; readContents(); });
