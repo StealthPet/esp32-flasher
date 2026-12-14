@@ -94,7 +94,7 @@ ESP32_BOARD_INDEX = "https://espressif.github.io/arduino-esp32/package_esp32_ind
 CHIP_LABELS = {
     "esp32": "ESP32", "esp32s2": "ESP32-S2", "esp32s3": "ESP32-S3", "esp32c2": "ESP32-C2",
     "esp32c3": "ESP32-C3", "esp32c5": "ESP32-C5", "esp32c6": "ESP32-C6", "esp32h2": "ESP32-H2",
-    "esp32p4": "ESP32-P4", "esp8266": "ESP8266",
+    "esp32p4": "ESP32-P4", "esp32c61": "ESP32-C61", "esp8266": "ESP8266",
 }
 ARDUINO_FQBN = {
     "esp32": "esp32:esp32:esp32", "esp32s2": "esp32:esp32:esp32s2", "esp32s3": "esp32:esp32:esp32s3",
@@ -113,8 +113,9 @@ USB_BRIDGES = {
 
 
 def chip_key(text: str) -> str:
-    """'ESP32-S3' -> 'esp32s3'."""
-    return re.sub(r"[^a-z0-9]", "", text.lower())
+    """'ESP32-S3' -> 'esp32s3', 'ESP8266EX' -> 'esp8266'."""
+    key = re.sub(r"[^a-z0-9]", "", text.lower())
+    return "esp8266" if key.startswith("esp8266") else key
 
 
 # --------------------------------------------------------------------------- esptool plumbing
@@ -806,6 +807,7 @@ class Controller:
                   LIB_DIR / importer.ARDUINO_LIB_DIR, DOWNLOAD_DIR):
             d.mkdir(parents=True, exist_ok=True)
         self.events = Events()
+        self._last_partitions: list[dict] = []
         self.settings = load_settings()
         self.catalog = Catalog()
         self.arduino = ArduinoCli(self.log, lambda text, pct: self.stage("download", text, pct))
@@ -949,13 +951,17 @@ class Controller:
         info["suggestions"] = boardinfo.suggest(info, self.catalog.items())
         self.devices[port] = info
         self.events.emit("device", state="ready", **info)
-        if not probe:
+        if not probe or info["chip"] == "esp8266":
+            # ESP8266 has no partition table to read, and its version text is ~600 KB in: too slow to check
             info["checking"] = False
+            self.events.emit("device", state="ready", **info)
             return f"Found {info['chip_label']} on {port}"
 
         # Then look at what's already on it, and refine the suggestions.
         self.stage("connect", f"Checking what's on the {info['chip_label']}...")
+        info["security"] = self._read_security(port)
         current = self._read_current_firmware(port, info["chip"])
+        info["partitions"] = self._last_partitions
         info.update(current=current, checking=False,
                     suggestions=boardinfo.suggest(info, self.catalog.items(), current))
         self.events.emit("device", state="ready", **info)
@@ -972,8 +978,26 @@ class Controller:
                    suggestions=boardinfo.suggest(dev, self.catalog.items(), current))
         self.events.emit("device", state="ready", **dev)
 
+    def _read_security(self, port: str) -> dict | None:
+        """Flash encryption / secure boot state (esptool get-security-info). None = chip can't say (ESP32)."""
+        lines: list[str] = []
+        rc = run_process(esptool_cmd(["--port", port, "--after", _c("no-reset"), _c("get-security-info")]),
+                         lines.append, self._cancel, timeout=40)
+        out = "\n".join(lines)
+        if rc != 0:
+            if "secure download mode" in out.lower():
+                return {"supported": True, "secure_download": True, "flash_encryption": None, "secure_boot": None}
+            return None
+
+        def flag(name):
+            m = re.search(name + r":\s*(Enabled|Disabled)", out, re.I)
+            return None if not m else m.group(1).lower() == "enabled"
+        return {"supported": True, "flash_encryption": flag("Flash Encryption"), "secure_boot": flag("Secure Boot"),
+                "secure_download": False}
+
     def _read_current_firmware(self, port: str, chip: str) -> dict | None:
         """Read the partition table + start of the running app (~100 KB, a few seconds)."""
+        self._last_partitions = []
         img = boardinfo.FlashImage()
         tmp = BUILD_DIR.parent / "probe"
         tmp.mkdir(parents=True, exist_ok=True)
@@ -998,6 +1022,8 @@ class Controller:
             # one read covers the partition table, otadata and the start of a 0x10000 app
             if not dump(boardinfo.PART_TABLE_OFFSET, 0x10000 + boardinfo.APP_SCAN_BYTES - boardinfo.PART_TABLE_OFFSET):
                 return None
+            self._last_partitions = boardinfo.parse_partitions(
+                img.read(boardinfo.PART_TABLE_OFFSET, boardinfo.PART_TABLE_SIZE))
             return boardinfo.read_current_firmware(read)
         except Exception as e:
             self.log(f"Couldn't check the current firmware ({e})", "dim")
@@ -1019,6 +1045,14 @@ class Controller:
             self._identify(port, quiet=True, probe=False)
             dev = self.devices[port]
         chip = dev["chip"]
+        sec = dev.get("security") or {}
+        if sec.get("flash_encryption"):
+            raise JobError("This board has flash encryption turned on.",
+                           "Ordinary firmware won't start on it. Flash it with your project's encrypted build tools "
+                           "(e.g. idf.py encrypted-flash) instead.")
+        if sec.get("secure_download"):
+            raise JobError("This board is in Secure Download Mode.",
+                           "It only accepts firmware signed for it, so it can't be flashed from here.")
         self.log(f"Target: {dev['chip_label']} on {port} (flash {dev['flash']})", "accent")
 
         source, _, key = item_id.partition(":")
@@ -1402,6 +1436,101 @@ class Controller:
         return self._start_job(f"Remove {name}", job)
 
     # flashing ----------------------------------------------------------------------
+    # board tools ------------------------------------------------------------------
+    @staticmethod
+    def _flash_bytes(text: str) -> int | None:
+        m = re.match(r"(\d+)\s*([KM])B", str(text or ""), re.I)
+        if not m:
+            return None
+        return int(m.group(1)) * (1024 * 1024 if m.group(2).upper() == "M" else 1024)
+
+    def backup(self, port: str) -> dict:
+        """Read the whole flash into library/firmware/backup-... so it can be flashed back later."""
+        def job():
+            if self.monitor.running:
+                self.monitor.stop()
+            self._check_port(port)
+            dev = self.devices.get(port)
+            if not dev:
+                self._identify(port, quiet=True, probe=False)
+                dev = self.devices[port]
+            size = self._flash_bytes(dev.get("flash"))
+            if not size:
+                raise JobError("Couldn't tell how big this board's flash is.", "Press ↻ to identify the board again.")
+            baud = int(self.settings.get("baud", 460800))
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            dest = LIB_DIR / importer.FIRMWARE_DIR / f"backup-{dev['chip']}-{stamp}"
+            dest.mkdir(parents=True, exist_ok=True)
+            out = dest / "backup.bin"
+            est = f", about {max(1, round(size * 10 / baud / 60))} min"
+            self.log(f"Backing up {dev.get('flash', 'the')} flash of the {dev['chip_label']} on {port}{est}...", "accent")
+            self.stage("read", "Reading the board's flash...", 0)
+            lines: list[str] = []
+            pct_re = re.compile(r"\((\d+(?:\.\d+)?)\s?%\)|(\d+(?:\.\d+)?)\s?%")
+
+            def on_line(l):
+                lines.append(l)
+                m = pct_re.search(l)
+                if m:
+                    self.stage("read", "Reading the board's flash...", min(99.0, float(m.group(1) or m.group(2))))
+                    return
+                self.log(l, "dim")
+            try:
+                rc = run_process(esptool_cmd(["--chip", dev["chip"], "--port", port, "--baud", str(baud),
+                                              "--after", _c("hard-reset"), _c("read-flash"), "0",
+                                              hex(size), str(out)]),
+                                 on_line, self._cancel)
+            except JobCancelled:
+                shutil.rmtree(dest, ignore_errors=True)
+                raise
+            if rc != 0 or not out.exists() or out.stat().st_size == 0:
+                shutil.rmtree(dest, ignore_errors=True)
+                raise JobError("Backup failed.", esptool_hint("\n".join(lines)))
+            import hashlib
+            md5 = hashlib.md5(out.read_bytes()).hexdigest()
+            current = (dev.get("current") or {}).get("label")
+            label = time.strftime("%d %b %H:%M")
+            meta = {"name": f"Backup · {dev['chip_label']} · {label}", "type": "firmware", "imported": True,
+                    "icon": "🗄️", "category": "Backups",
+                    "tagline": f"Full flash backup ({out.stat().st_size // (1024 * 1024)} MB)"
+                               + (f" of {current}" if current else ""),
+                    "description": (f"Everything that was on the {dev['chip_label']} (MAC {dev.get('mac', '?')}) on "
+                                    f"{time.strftime('%d %B %Y at %H:%M')}"
+                                    + (f", running {current}" if current else "")
+                                    + f". Flash it to put the board back exactly as it was. MD5 {md5}."),
+                    "chips": [dev["chip"]], "files": [{"offset": "0x0", "file": "backup.bin"}], "erase": False}
+            (dest / "package.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), "utf-8")
+            self.catalog.reload()
+            self.events.emit("catalog_changed", items=self.catalog.items())
+            self.log(f"✓ Backup saved to {dest.relative_to(APP_DIR).as_posix()} (MD5 {md5}). It's under My Uploads.",
+                     "success")
+            return f"Backup saved: {meta['name']}"
+        return self._start_job("Backup", job)
+
+    def reset_settings(self, port: str) -> dict:
+        """Erase only the NVS partition(s): saved Wi-Fi, preferences. The program stays."""
+        def job():
+            if self.monitor.running:
+                self.monitor.stop()
+            self._check_port(port)
+            dev = self.devices.get(port) or {}
+            nvs = [p for p in (dev.get("partitions") or []) if p["type"] == 1 and p["subtype"] == 2]
+            if not nvs:
+                raise JobError("Couldn't find a settings (NVS) partition on this board.",
+                               "Press ↻ to re-check the board. Some firmware keeps its settings elsewhere.")
+            for p in nvs:
+                self.stage("erase", f"Erasing saved settings ({p['label']})...", None)
+                self.log(f"Erasing {p['label']} @ {hex(p['offset'])} ({p['size'] // 1024} KB)", "accent")
+                lines: list[str] = []
+                rc = run_process(esptool_cmd(["--chip", dev["chip"], "--port", port, "--after", _c("hard-reset"),
+                                              _c("erase-region"), hex(p["offset"]), hex(p["size"])]),
+                                 lambda l: (lines.append(l), self.log(l, "dim")), self._cancel)
+                if rc != 0:
+                    raise JobError("Resetting the settings failed.", esptool_hint("\n".join(lines)))
+            self.log("✓ Saved settings erased. The board restarts with its program and default settings.", "success")
+            return "Settings reset"
+        return self._start_job("Reset settings", job)
+
     def erase(self, port: str) -> dict:
         def job():
             if self.monitor.running:
@@ -1433,6 +1562,8 @@ class Controller:
             lines.append(l)
             if l.startswith("Wrote "):
                 state["done"] += 1
+            if "hash of data verified" in l.lower():
+                state["verified"] = state.get("verified", 0) + 1
             m = pct_re.search(l)
             if m and ("Writing" in l or "[" in l):
                 pct = (state["done"] + float(m.group(1)) / 100) / total_files * 100
@@ -1450,7 +1581,12 @@ class Controller:
         rc = run_process(esptool_cmd(args), on_line, self._cancel)
         if rc != 0:
             raise JobError("Flashing failed.", esptool_hint("\n".join(lines)))
-        self.stage("flash", "Verified & rebooting", 100)
+        if state.get("verified", 0) >= total_files:
+            self.log(f"✓ Verified: the board's flash was checked against the file{'s' if total_files > 1 else ''} (MD5)", "success")
+            self.stage("flash", "Verified ✓ rebooting", 100)
+        else:
+            self.stage("flash", "Written, rebooting", 100)
+        return state.get("verified", 0) >= total_files
 
     # imports -----------------------------------------------------------------------
     def upload_files(self, paths: list[str]) -> dict:

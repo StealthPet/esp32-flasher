@@ -413,7 +413,7 @@ function renderKnobs() {
 
 function renderTools() {
   $("#dlAllBtn").disabled = !!S.busy;
-  $("#eraseBtn").disabled = !!S.busy || !S.port;
+  if (!$("#toolsModal").hidden) renderTools();
   $("#identifyBtn").disabled = !S.port || !!S.busy;
   renderBanner();
 }
@@ -474,6 +474,31 @@ async function removePkg(it) {
 
 /* ------------------------------------------------------------------ uploads */
 const KIND_ICON = { firmware: "💾", sketch: "🧪", library: "📚" };
+function openTools() { renderTools(); $("#toolsModal").hidden = false; }
+function closeTools() { $("#toolsModal").hidden = true; }
+function fmtBytes(txt) { const m = /^(\d+)\s*([KM])B/i.exec(txt || ""); return m ? (+m[1]) * (m[2].toUpperCase() === "M" ? 1048576 : 1024) : 0; }
+function renderTools() {
+  const dev = currentDevice(); const can = !!S.port && !S.busy;
+  $("#toolsBoard").textContent = dev ? `${dev.chip_label} on ${portName(S.port)}` : S.port ? portName(S.port) : "no board";
+  const sec = $("#secRow"); sec.innerHTML = "";
+  const chip = (on, label) => h("span", { class: `sec ${on === true ? "on" : on === false ? "off" : "na"}` },
+    `${on === true ? "🔒" : on === false ? "🔓" : "❔"} ${label} ${on === true ? "ON" : on === false ? "off" : "unknown"}`);
+  if (!dev) sec.append(h("span", { class: "sec na" }, "Plug in a board to see its security status"));
+  else if (dev.checking) sec.append(h("span", { class: "sec na" }, "Checking security status…"));
+  else if (!dev.security) sec.append(h("span", { class: "sec na" }, dev.chip === "esp32" || dev.chip === "esp8266"
+    ? `🛡 ${dev.chip_label} can't report its security status (only newer chips can)` : "🛡 Security status not checked: press ↻ on the board panel"));
+  else if (dev.security.secure_download) sec.append(h("span", { class: "sec on" }, "🔒 Secure Download Mode: only signed firmware can be written"));
+  else { sec.append(chip(dev.security.flash_encryption, "Flash encryption")); sec.append(chip(dev.security.secure_boot, "Secure boot")); }
+  const size = dev ? fmtBytes(dev.flash) : 0; const baud = S.settings.baud || 460800;
+  $("#backupNote").textContent = "Saves everything on the board's flash into My Uploads. Flash it later to put the board back exactly as it was."
+    + (size ? ` ${dev.flash}, about ${Math.max(1, Math.round(size * 10 / baud / 60))} min at this speed.` : "");
+  const nvs = dev && (dev.partitions || []).filter(p => p.type === 1 && p.subtype === 2);
+  $("#resetNote").textContent = "Erases saved Wi-Fi passwords and preferences (the NVS partition) but keeps the program."
+    + (!dev ? "" : nvs && nvs.length ? ` ${nvs.map(p => `${p.label} · ${Math.round(p.size / 1024)} KB`).join(", ")}.`
+      : dev.checking ? " Checking the board…" : " No settings partition found on this board.");
+  $("#tBackup").disabled = !can; $("#tWipe").disabled = !can;
+  $("#tReset").disabled = !can || !(nvs && nvs.length);
+}
 function openUpload() { $("#uploadModal").hidden = false; }
 function closeUpload() { $("#uploadModal").hidden = true; }
 
@@ -586,10 +611,20 @@ function bindUI() {
   $("#optAutoId").addEventListener("change", e => saveSettings({ auto_identify: e.target.checked }));
   $("#optMonitor").addEventListener("change", e => saveSettings({ auto_monitor: e.target.checked }));
   $("#dlAllBtn").addEventListener("click", () => { setTerm("log"); run(API.download_all()); });
-  $("#eraseBtn").addEventListener("click", () => {
+  $("#toolsBtn").addEventListener("click", openTools);
+  $("#toolsDone").addEventListener("click", closeTools);
+  $("#toolsModal").addEventListener("click", e => { if (e.target.id === "toolsModal") closeTools(); });
+  $("#tBackup").addEventListener("click", () => { closeTools(); setTerm("log"); run(API.backup(S.port)); });
+  $("#tReset").addEventListener("click", () => {
+    if (confirm(`Reset the saved settings on the board at ${S.port}? Saved Wi-Fi passwords and preferences are erased; the program stays.`)) {
+      closeTools(); setTerm("log"); run(API.reset_settings(S.port));
+    }
+  });
+  $("#tWipe").addEventListener("click", () => { closeTools(); wipeBoard(); });
+  const wipeBoard = () => {
     if (!S.port) return;
     if (confirm(`Erase EVERYTHING on the board at ${S.port}? Its current firmware and saved settings will be gone.`)) { setTerm("log"); run(API.erase(S.port)); }
-  });
+  };
 
   $$(".term-tabs > button").forEach(b => b.addEventListener("click", () => setTerm(b.dataset.term)));
   $("#termClear").addEventListener("click", () => { (S.term === "log" ? $("#logScreen") : $("#serialScreen")).innerHTML = ""; });
@@ -615,7 +650,8 @@ function bindUI() {
   bindDragDrop();
   document.addEventListener("keydown", e => {
     if (e.key === "Escape") {
-      if (!$("#uploadModal").hidden) closeUpload();
+      if (!$("#toolsModal").hidden) closeTools();
+      else if (!$("#uploadModal").hidden) closeUpload();
       else if (S.selected && !S.busy && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) select(null);
       else if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) document.activeElement.blur();
     }
@@ -657,7 +693,7 @@ function makeDemoApi() {
       pyMetas.forEach((m, i) => m && sketches.push({ id: "pkg:" + pyIds[i], source: "python", name: m.name, icon: m.icon, category: m.category, tagline: m.tagline, description: m.description, chips: mpChips, cached: [], options: m.options || [], libraries: [] }));
       const items = catalog.firmware.map(f => ({ id: "fw:" + f.id, source: "firmware", name: f.name, icon: f.icon, category: f.category, tagline: f.tagline, description: f.description, homepage: f.homepage, chips: Object.keys(f.builds), cached: f.id === "tasmota" ? ["esp32s3"] : [], erase: f.erase, options: [], libraries: [] }));
       setTimeout(() => { push({ type: "ports", ports: [{ device: "COM7", description: "USB-Enhanced-SERIAL CH9102", likely: true, bridge: "CH340 / CH9102", native_usb: false }, { device: "COM1", description: "Communications Port", likely: false, bridge: "Built-in / unknown" }], devices: {}, appeared: ["COM7"] }); push({ type: "device", port: "COM7", state: "probing" }); }, 900);
-      const dev = { type: "device", port: "COM7", state: "ready", chip: "esp32s3", chip_label: "ESP32-S3", description: "ESP32-S3 (QFN56) (revision v0.2)", features: "WiFi, BLE, Embedded PSRAM 8MB", mac: "F4:12:FA:9C:3E:08", flash: "16MB", psram: true };
+      const dev = { type: "device", port: "COM7", state: "ready", chip: "esp32s3", chip_label: "ESP32-S3", description: "ESP32-S3 (QFN56) (revision v0.2)", features: "WiFi, BLE, Embedded PSRAM 8MB", mac: "F4:12:FA:9C:3E:08", flash: "16MB", psram: true, security: { supported: true, flash_encryption: false, secure_boot: false, secure_download: false }, partitions: [{ type: 1, subtype: 2, offset: 0x9000, size: 0x5000, label: "nvs" }, { type: 0, subtype: 0x10, offset: 0x10000, size: 0x300000, label: "app0" }] };
       const picks = [
         { id: "fw:tasmota", kind: "pick", name: "Tasmota", reason: "Smart-home control from your phone, no coding" },
         { id: "pkg:neopixel-rainbow", kind: "pick", name: "NeoPixel Rainbow", reason: "Lights up the RGB LED most ESP32-S3 dev boards have" },
@@ -682,7 +718,7 @@ function makeDemoApi() {
       }, 90);
       return { ok: true };
     },
-    async cancel() { }, async erase() { return { ok: true }; }, async download_all() { return { ok: true }; },
+    async cancel() { }, async erase() { return { ok: true }; }, async backup() { return { ok: true }; }, async reset_settings() { return { ok: true }; }, async download_all() { return { ok: true }; },
     async setup_toolchain() { return { ok: true }; }, async install_library() { return { ok: true }; }, async uninstall_library() { return { ok: true }; },
     async monitor_start() { return { ok: true }; }, async monitor_stop() { return { ok: true }; }, async monitor_send() { },
     __demo: true,
@@ -720,5 +756,14 @@ function runScene(name) {
     tab("custom"); API.pick_upload();
   } else if (name === "libraries") {
     tab("libraries");
+  } else if (name === "python") {
+    tab("python"); select("pkg:python-web-switch");
+    const inp = document.querySelector("#padOpts input"); if (inp) inp.value = "MyHomeWiFi";
+    [["━━━ Python Web Switch → COM7 ━━━", "accent"], ["MicroPython v1.24.1 is answering on COM7", "info"],
+     ["Copying Python Web Switch to the board: config.py, main.py", "accent"], ["cp config.py :config.py", "dim"], ["cp main.py :main.py", "dim"],
+     ["✔ Python Web Switch copied to ESP32-S3 and restarted!", "success"], ["Open http://192.168.1.42/ on your phone (same Wi-Fi)", "info"]]
+      .forEach(([t, l]) => handle({ type: "log", text: t, level: l }));
+  } else if (name === "tools") {
+    openTools();
   }
 }

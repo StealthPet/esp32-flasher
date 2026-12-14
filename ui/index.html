@@ -72,7 +72,7 @@
       <button class="ghost-btn up" id="uploadBtn"><span>⤒</span>Upload to library<small>.bin · .ino · .py · .zip · folders</small></button>
       <div class="tool-row">
         <button class="ghost-btn" id="dlAllBtn" title="Download every firmware so it works offline"><span>⬇</span>Get all firmware</button>
-        <button class="ghost-btn" id="eraseBtn" title="Erase the board's entire flash"><span>🧽</span>Wipe board</button>
+        <button class="ghost-btn" id="toolsBtn" title="Back up, reset settings, security, wipe"><span>🧰</span>Board tools</button>
       </div>
     </section>
   </aside>
@@ -147,6 +147,26 @@
       </div>
     </section>
   </main>
+</div>
+
+<!-- board tools modal -->
+<div class="modal" id="toolsModal" hidden>
+  <div class="modal-card panel tools-card">
+    <h2>Board tools <span id="toolsBoard">no board</span></h2>
+    <div class="sec-row" id="secRow"></div>
+    <div class="tool-list">
+      <div class="tool-item" style="--c:var(--cyan)"><span>💾</span>
+        <div><b>Back up this board</b><small id="backupNote">Saves everything on the board's flash into My Uploads. Flash it later to put the board back exactly as it was.</small></div>
+        <button class="solid-btn" id="tBackup">Back up</button></div>
+      <div class="tool-item" style="--c:var(--lime)"><span>♻️</span>
+        <div><b>Reset saved settings</b><small id="resetNote">Erases saved Wi-Fi passwords and preferences (the NVS partition) but keeps the program.</small></div>
+        <button class="ghost-btn slim" id="tReset">Reset settings</button></div>
+      <div class="tool-item" style="--c:var(--pink)"><span>🧽</span>
+        <div><b>Wipe board</b><small>Erases the entire flash: firmware, files and settings.</small></div>
+        <button class="ghost-btn slim" id="tWipe">Wipe</button></div>
+    </div>
+    <div class="modal-actions"><button class="solid-btn" id="toolsDone">Close</button></div>
+  </div>
 </div>
 
 <!-- upload modal -->

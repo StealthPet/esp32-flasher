@@ -34,7 +34,7 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
 | | |
 |---|---|
 | 🔌 **Detects boards automatically** | Watches USB for CP210x, CH340/CH9102, FTDI, PL2303 and Espressif native-USB boards, then reads the chip type, MAC address, flash size and PSRAM with esptool. |
-| 🧠 **Knows which chip it is** | Every card shows the chips it supports. Firmware for the wrong chip is dimmed and can't be flashed. The correct build and flash address are picked for you. |
+| 🧠 **Knows which chip it is** | ESP32, S2, S3, C2, C3, C5, C6, C61, H2, P4 and ESP8266. Every card shows the chips it supports. Firmware for the wrong chip is dimmed and can't be flashed. The correct build and flash address are picked for you. |
 | ★ **Suggests what to flash** | Reads what's already on the board (e.g. *MicroPython v1.24.1*, Tasmota, ESPHome, WLED, an Arduino sketch, or empty) and recommends the best firmware for that chip, flash size and PSRAM. |
 | 📦 **Built-in firmware database** | MicroPython plus 7 flavours of Tasmota, downloaded from the official servers when you need them and kept for offline use. |
 | 🧪 **10 ready-to-use Arduino sketches** | Compiled for *your* board when you flash, with settings like Wi-Fi name or LED pin filled in through a form. No IDE needed. |
@@ -42,6 +42,8 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
 | ⤒ **Upload & auto-sort** | Drop in `.bin` files, `.ino` sketches, `.py` scripts, `.zip` archives, Arduino libraries or whole project folders. The app works out what each one is and files it in the right folder. |
 | 💻 **Windows, macOS and Linux** | Same app and look everywhere. Download a ready-made app from Releases, or run from source with a one-click launcher. |
 | 📚 **Library manager** | 49 popular Arduino libraries to install with one click. When a sketch is missing one, it's installed automatically. |
+| 🧰 **Board tools** | **Back up** a board's whole flash so you can put it back exactly as it was, **reset saved settings** (Wi-Fi passwords, preferences) without touching the program, see whether **flash encryption / secure boot** are on, or **wipe** it. |
+| ✓ **Verified writes** | Every flash is read back and checked against the file (MD5), and the app tells you it matched. |
 | 🖥️ **Serial monitor** | Opens after flashing so you can watch the board boot, and has an input box for the MicroPython REPL or AT commands. |
 | 🩺 **Errors explained** | Common failures come with a plain-English fix, such as *"hold the BOOT button"* or *"close Arduino IDE, it's using the port"*. |
 
@@ -55,6 +57,10 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
   <tr>
     <td width="50%"><img src="docs/screenshots/upload.png" alt="Upload panel with auto-sorted results"><br><sub><b>Upload.</b> Each file is detected and sorted into the right folder.</sub></td>
     <td width="50%"><img src="docs/screenshots/libraries.png" alt="Arduino library manager"><br><sub><b>Libraries.</b> One-click install, plus anything you've uploaded.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/python.png" alt="MicroPython project copied to the board"><br><sub><b>Python.</b> Fill in your Wi-Fi and the project is copied onto the board.</sub></td>
+    <td width="50%"><img src="docs/screenshots/tools.png" alt="Board tools window"><br><sub><b>Board tools.</b> Back up, reset settings, check security, wipe.</sub></td>
   </tr>
 </table>
 
@@ -95,8 +101,8 @@ Add `--debug` to open the web inspector, or `--self-test` to check that everythi
 
 | Firmware | Chips | Notes |
 |---|---|---|
-| **MicroPython** | ESP32, S2, S3, C3, C6 | The latest release, found by reading micropython.org. Correct offset for each chip (0x1000 or 0x0). |
-| **Tasmota** | ESP32, S2, S3, C3, C6 | Smart-home firmware: Home Assistant, MQTT, Alexa. |
+| **MicroPython** | ESP32, S2, S3, C2, C3, C5, C6, H2, P4, ESP8266 | The latest release, found by reading micropython.org. Correct offset for each chip (0x1000, 0x2000 or 0x0). |
+| **Tasmota** | ESP32, S2, S3, C2, C3, C5, C6, C61, P4, ESP8266 | Smart-home firmware: Home Assistant, MQTT, Alexa. |
 | Tasmota Bluetooth · Webcam · Display · LVGL · IR · Solo1 | ESP32 (classic) | Variants with extra drivers. |
 
 ### Arduino sketches (compiled for your chip)
@@ -141,8 +147,22 @@ When you plug a board in, the app identifies it and then reads the partition tab
 | Wi-Fi chips with at least 4 MB of flash | **Tasmota**, **MicroPython**, **Wi-Fi Dashboard** |
 | S3 / C3 / C6 / H2 | **NeoPixel Rainbow** for the RGB LED on Espressif dev boards (others get **Blink**) |
 | ESP32-H2 (no Wi-Fi) | **Bluetooth Scanner**, with no Wi-Fi firmware offered |
+| ESP8266, P4 and others the sketches don't cover | **Python Blink**, a first MicroPython program |
 
 Click a suggestion to jump straight to it. After you flash or wipe the board, the suggestions update.
+
+## Board tools
+
+Click **🧰 Board tools** in the sidebar. Ideas borrowed from Espressif's [esp-serial-flasher](https://github.com/espressif/esp-serial-flasher):
+
+| Tool | What it does |
+|---|---|
+| 🛡 **Security status** | Shows whether **flash encryption** and **secure boot** are on (`esptool get-security-info`, S2 and newer). If encryption is on, the app refuses to flash ordinary firmware, because the board wouldn't start it. |
+| 💾 **Back up this board** | Reads the entire flash (`read-flash`, about 6 min for 16 MB at 460k) into **My Uploads → Backups**, labelled with the chip, the date and the firmware that was on it, plus its MD5. Flash the backup to restore the board exactly. |
+| ♻️ **Reset saved settings** | Erases only the **NVS** partition found in the board's partition table: saved Wi-Fi, preferences, pairing. The program stays. |
+| 🧽 **Wipe board** | Erases the whole flash. |
+
+After every flash, esptool reads each written region back and compares MD5 hashes. The log shows **✓ Verified** and the result says *verified ✓*.
 
 ## Uploading your own files
 
@@ -243,7 +263,7 @@ downloads/    cached firmware (created on first download)
 tools/        arduino-cli (downloaded when needed)
 ```
 
-- **Flashing** runs `esptool write-flash` with the detected chip, then hard-resets the board. Both esptool v4 and v5 command styles are supported.
+- **Flashing** runs `esptool write-flash` with the detected chip, checks the MD5 of what was written, then hard-resets the board. Both esptool v4 and v5 command styles are supported.
 - **Compiling** runs `arduino-cli compile` with the right board ID for your chip. USB-CDC is switched on for boards using native USB, and the merged image is written at `0x0`. Build folders are cached, so recompiling is quick, and only the 8 most recent are kept.
 - **Downloads** resume where they stopped and retry if the connection drops.
 - To preview the UI in a normal browser with a simulated ESP32-S3, serve the folder (e.g. `python -m http.server`) and open `ui/index.html?demo`.
@@ -265,12 +285,20 @@ The Windows `.exe` is portable: `library/`, `downloads/` and `tools/` are create
 | Python project: "board didn't answer" | Close Thonny if it's open, unplug the board and plug it back in. The app installs MicroPython itself if the board doesn't have it. |
 | macOS: "app can't be opened" | It isn't signed by Apple. Right-click it → **Open** → **Open**, or allow it in System Settings → Privacy & Security. |
 | Upload stops halfway | Choose the **115k** upload speed. |
+| "This board has flash encryption turned on" | The board only runs encrypted firmware. Use your project's own tools (e.g. `idf.py encrypted-flash`). |
+| Want the old firmware back | If you made a backup, it's under **My Uploads → Backups**. Flash it. |
 | Board boot-loops after flashing | Turn on **Wipe flash before writing** and flash again. |
 | Sketch won't compile | Read the first error in the log. Missing libraries are installed automatically. For a library that isn't in the Arduino index, upload its `.zip`. |
 
 ## Status
 
-Board detection, firmware recognition (against real MicroPython and Tasmota images), suggestions, downloads, the upload sorter and compiling have been tested on Windows 11. **Flashing to real hardware hasn't been tested yet.** If you try it, please open an issue with your board and whether it worked.
+| | Windows 11 | macOS | Linux |
+|---|---|---|---|
+| App opens, UI renders | ✅ | ✅ (CI, Apple Silicon) | ✅ (Ubuntu, WebKitGTK and CI) |
+| Self-test (esptool, mpremote, catalog, upload sorter) | ✅ | ✅ source and packaged `.app` | ✅ source and packaged |
+| Firmware recognition, suggestions, downloads, compiling | ✅ | not yet | not yet |
+
+Firmware recognition was tested against real MicroPython and Tasmota images for every chip. Board tools and Python uploads were tested against a simulated board. **Flashing and copying to real hardware haven't been tested yet.** If you try it, please open an issue with your board and whether it worked.
 
 ## Credits
 

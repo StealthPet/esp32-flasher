@@ -85,6 +85,12 @@ class Api:
     def upload(self, item_id, port, opts):
         return self._c.upload(item_id, port, opts)
 
+    def backup(self, port):
+        return self._c.backup(port)
+
+    def reset_settings(self, port):
+        return self._c.reset_settings(port)
+
     def erase(self, port):
         return self._c.erase(port)
 
@@ -290,6 +296,7 @@ SMOKE_JS = """(() => {
   const side = document.querySelector('.side');
   return { cards, tabs: tabs ? tabs.innerText.replace(/\\s+/g, ' ').trim() : null,
            ready: !!(window.pywebview && window.pywebview.api) && cards > 0,
+           window: innerWidth + 'x' + innerHeight,
            sidebarOverflow: side ? side.scrollHeight - side.clientHeight : null,
            ua: navigator.userAgent };
 })()"""
@@ -325,11 +332,17 @@ def main():
         threading.Timer(120, lambda: (print('{"ok": false, "error": "timeout"}', flush=True), os._exit(3))).start()
 
     api = Api()
+    width, height = 1320, 860
+    try:  # fit smaller screens (e.g. a 13" laptop with the Dock or a taskbar)
+        screen = webview.screens[0]
+        width, height = min(width, screen.width - 40), min(height, screen.height - 90)
+    except Exception:
+        pass
     window = webview.create_window(
         "ESP32 Flasher",
         url=str(core.RES_DIR / "ui" / "index.html"),
         js_api=api,
-        width=1320, height=860, min_size=(1040, 700),
+        width=max(width, 1040), height=max(height, 680), min_size=(1040, 680),
         background_color="#0c0817",
     )
     api._window = window

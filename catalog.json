@@ -17,7 +17,12 @@
         "esp32s2": { "page": "https://micropython.org/download/ESP32_GENERIC_S2/", "pattern": "/resources/firmware/ESP32_GENERIC_S2-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x1000" },
         "esp32s3": { "page": "https://micropython.org/download/ESP32_GENERIC_S3/", "pattern": "/resources/firmware/ESP32_GENERIC_S3-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x0" },
         "esp32c3": { "page": "https://micropython.org/download/ESP32_GENERIC_C3/", "pattern": "/resources/firmware/ESP32_GENERIC_C3-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x0" },
-        "esp32c6": { "page": "https://micropython.org/download/ESP32_GENERIC_C6/", "pattern": "/resources/firmware/ESP32_GENERIC_C6-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x0" }
+        "esp32c6": { "page": "https://micropython.org/download/ESP32_GENERIC_C6/", "pattern": "/resources/firmware/ESP32_GENERIC_C6-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x0" },
+        "esp32c2": { "page": "https://micropython.org/download/ESP32_GENERIC_C2/", "pattern": "/resources/firmware/ESP32_GENERIC_C2-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x0" },
+        "esp32c5": { "page": "https://micropython.org/download/ESP32_GENERIC_C5/", "pattern": "/resources/firmware/ESP32_GENERIC_C5-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x2000" },
+        "esp32h2": { "page": "https://micropython.org/download/ESP32_GENERIC_H2/", "pattern": "/resources/firmware/ESP32_GENERIC_H2-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x0" },
+        "esp32p4": { "page": "https://micropython.org/download/ESP32_GENERIC_P4/", "pattern": "/resources/firmware/ESP32_GENERIC_P4-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x2000" },
+        "esp8266": { "page": "https://micropython.org/download/ESP8266_GENERIC/", "pattern": "/resources/firmware/ESP8266_GENERIC-\\d{8}-v[\\d.]+\\.bin", "base": "https://micropython.org", "offset": "0x0" }
       }
     },
     {
@@ -34,7 +39,12 @@
         "esp32s2": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32s2.factory.bin", "offset": "0x0" },
         "esp32s3": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32s3.factory.bin", "offset": "0x0" },
         "esp32c3": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32c3.factory.bin", "offset": "0x0" },
-        "esp32c6": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32c6.factory.bin", "offset": "0x0" }
+        "esp32c6": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32c6.factory.bin", "offset": "0x0" },
+        "esp32c2": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32c2.factory.bin", "offset": "0x0" },
+        "esp32c5": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32c5.factory.bin", "offset": "0x0" },
+        "esp32c61":{ "url": "https://ota.tasmota.com/tasmota32/release/tasmota32c61.factory.bin", "offset": "0x0" },
+        "esp32p4": { "url": "https://ota.tasmota.com/tasmota32/release/tasmota32p4.factory.bin", "offset": "0x0" },
+        "esp8266": { "url": "https://ota.tasmota.com/tasmota/release/tasmota.bin", "offset": "0x0" }
       }
     },
     {

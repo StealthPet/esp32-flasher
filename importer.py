@@ -33,7 +33,7 @@ MAX_PY_PROJECT = 16 * 1024 * 1024          # bigger than any ESP32 filesystem
 # chip_id field of the ESP image extended header
 IMAGE_CHIP_IDS = {
     0: "esp32", 2: "esp32s2", 5: "esp32c3", 9: "esp32s3", 12: "esp32c2",
-    13: "esp32c6", 16: "esp32h2", 18: "esp32p4", 23: "esp32c5",
+    13: "esp32c6", 16: "esp32h2", 18: "esp32p4", 20: "esp32c61", 23: "esp32c5",
 }
 BOOTLOADER_OFFSET = {"esp32": 0x1000, "esp32s2": 0x1000, "esp32c5": 0x2000, "esp32p4": 0x2000}
 APP_DESC_MAGIC = b"\x32\x54\xcd\xab"     # esp_app_desc_t magic, little endian
@@ -168,7 +168,10 @@ def inspect_bin(path: Path) -> dict:
         if size <= 0x10000:
             return {"kind": "bootloader", "chip": chip, "offset": bl, "note": "bootloader"}
         return {"kind": "app", "chip": chip, "offset": 0x10000, "note": "app image"}
-    return {"kind": "unknown", "chip": None, "offset": None, "note": "not an ESP32 firmware image"}
+    # ESP8266 images have no chip ID; their entry point is in the ESP8266's IRAM (0x4010xxxx)
+    if head[:1] == b"\xE9" and 0x40100000 <= int.from_bytes(head[4:8], "little") < 0x40110000 and 1 <= head[1] <= 16:
+        return {"kind": "merged", "chip": "esp8266", "offset": 0x0, "note": "ESP8266 image"}
+    return {"kind": "unknown", "chip": None, "offset": None, "note": "not an ESP32 / ESP8266 firmware image"}
 
 
 # --------------------------------------------------------------------------- archive handling

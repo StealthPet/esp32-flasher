@@ -30,8 +30,8 @@ FINGERPRINTS = [
     ("an Arduino sketch", None, re.compile(rb"loopTask")),
 ]
 
-CHIP_HAS_WIFI = {"esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6"}
-CHIP_HAS_BLE = {"esp32", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32h2"}
+CHIP_HAS_WIFI = {"esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61", "esp8266"}
+CHIP_HAS_BLE = {"esp32", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61", "esp32h2"}
 # Espressif's dev boards for these chips have an addressable RGB LED instead of a plain one
 CHIP_RGB_LED = {"esp32s3", "esp32c3", "esp32c6", "esp32h2", "esp32c5"}
 
@@ -178,4 +178,8 @@ def suggest(dev: dict, items: list[dict], current: dict | None = None, limit: in
         add("pkg:wifi-dashboard", "Control the board from a web page over Wi-Fi")
     elif chip in CHIP_HAS_BLE:
         add("pkg:ble-scanner", f"The {label} has Bluetooth but no Wi-Fi")
+    # Boards the Arduino sketches don't cover yet (ESP8266, P4, C61...) still get a hands-on first program
+    add("pkg:python-blink", "Your first MicroPython program: blinks an LED")
+    if current and current.get("id") == "micropython":
+        add("pkg:python-web-switch", "Already runs MicroPython: switch a pin from your phone")
     return out[:limit]

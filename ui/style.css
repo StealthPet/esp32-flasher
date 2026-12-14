@@ -454,3 +454,30 @@ body.shot .modal, body.shot .modal-card, body.shot .up-row, body.shot .card, bod
 .card.sug:not(.sel)::before {
   content: "★ FOR YOU"; position: absolute; top: 12px; right: 12px; font: 700 9px var(--mono); letter-spacing: 1.5px;
   padding: 3px 7px; border-radius: 6px; background: rgba(182,255,59,.16); color: var(--lime); }
+
+/* Short windows (small laptops, macOS with the Dock): shrink the chip art so the sidebar fits */
+@media (max-height: 820px) {
+  .chip-stage { width: 120px; height: 120px; margin-bottom: 2px; }
+  .chip { width: 108px; height: 108px; }
+  .side { gap: 9px; }
+}
+@media (max-height: 720px) {
+  .chip-stage { display: none; }
+  .side { gap: 8px; }
+  .main > .deck { height: 300px; }
+}
+
+/* board tools */
+.tools-card { width: min(600px, 94vw); }
+.sec-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.sec { font: 11.5px var(--mono); padding: 4px 9px; border-radius: 8px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--dim); }
+.sec.off { color: var(--lime); border-color: rgba(182,255,59,.3); }
+.sec.on { color: #ffcf5c; border-color: rgba(255,207,92,.45); background: rgba(255,207,92,.08); }
+.tool-list { display: flex; flex-direction: column; gap: 8px; }
+.tool-item { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 12px;
+  border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); border-left: 3px solid var(--c); }
+.tool-item > span { font-size: 22px; text-align: center; }
+.tool-item b { display: block; font: 700 14px var(--display); color: var(--c); }
+.tool-item small { color: var(--dim); font-size: 11.5px; line-height: 1.4; }
+.tool-item button { white-space: nowrap; }
+.tool-item button:disabled { opacity: .4; cursor: not-allowed; }

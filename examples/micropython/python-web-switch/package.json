@@ -7,8 +7,35 @@
   "tagline": "Turn a pin on and off from your phone",
   "description": "Joins your Wi-Fi and serves a page with ON / OFF buttons for a GPIO pin (an LED or relay). The board's address is printed in the serial monitor. Plain MicroPython, so it's easy to read and change.",
   "options": [
-    {"key": "WIFI_SSID", "label": "Wi-Fi name", "type": "text", "required": true, "full": true},
-    {"key": "WIFI_PASSWORD", "label": "Wi-Fi password", "type": "password", "full": true},
-    {"key": "SWITCH_PIN", "label": "Switch pin", "type": "int", "default": 2, "hint": "LED on most boards: 2"}
+    {
+      "key": "WIFI_SSID",
+      "label": "Wi-Fi name",
+      "type": "text",
+      "required": true,
+      "full": true
+    },
+    {
+      "key": "WIFI_PASSWORD",
+      "label": "Wi-Fi password",
+      "type": "password",
+      "full": true
+    },
+    {
+      "key": "SWITCH_PIN",
+      "label": "Switch pin",
+      "type": "int",
+      "default": 2,
+      "hint": "LED on most boards: 2"
+    }
+  ],
+  "chips": [
+    "esp32",
+    "esp32s2",
+    "esp32s3",
+    "esp32c2",
+    "esp32c3",
+    "esp32c5",
+    "esp32c6",
+    "esp8266"
   ]
 }
