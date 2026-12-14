@@ -69,7 +69,7 @@
     </section>
 
     <section class="tools">
-      <button class="ghost-btn up" id="uploadBtn"><span>⤒</span>Upload to library<small>.bin · .ino · .zip · folders</small></button>
+      <button class="ghost-btn up" id="uploadBtn"><span>⤒</span>Upload to library<small>.bin · .ino · .py · .zip · folders</small></button>
       <div class="tool-row">
         <button class="ghost-btn" id="dlAllBtn" title="Download every firmware so it works offline"><span>⬇</span>Get all firmware</button>
         <button class="ghost-btn" id="eraseBtn" title="Erase the board's entire flash"><span>🧽</span>Wipe board</button>
@@ -83,6 +83,7 @@
       <nav class="tabs" id="tabs">
         <button data-tab="firmware" class="on">Firmware <em id="cntFirmware">0</em></button>
         <button data-tab="sketch">Sketches <em id="cntSketch">0</em></button>
+        <button data-tab="python">Python <em id="cntPython">0</em></button>
         <button data-tab="custom">My Uploads <em id="cntCustom">0</em></button>
         <button data-tab="libraries">Libraries <em id="cntLibs">0</em></button>
       </nav>
@@ -109,6 +110,7 @@
               <div class="pad-fit" id="padFit">Choose a firmware or sketch above</div>
             </div>
             <button class="link-btn" id="padLink" hidden>docs ↗</button>
+            <button class="pad-close" id="padClose" title="Close (Esc)" aria-label="Close" hidden>✕</button>
           </div>
           <p class="pad-desc" id="padDesc"></p>
           <div class="pad-libs" id="padLibs"></div>
@@ -154,7 +156,7 @@
     <div class="dropzone" id="dropzone">
       <div class="dz-icon">⤒</div>
       <b>Drop files or folders anywhere in the window</b>
-      <small>.bin firmware · .ino sketches · .zip archives · Arduino libraries · whole project folders</small>
+      <small>.bin firmware · .ino sketches · .py MicroPython · .zip archives · Arduino libraries · whole project folders</small>
       <div class="dz-btns">
         <button class="solid-btn" id="upFiles">Choose files…</button>
         <button class="ghost-btn slim" id="upFolder">Choose a folder…</button>
@@ -163,6 +165,7 @@
     <div class="sort-map">
       <div style="--c:var(--pink)"><span>💾</span><b>Firmware</b><i>library/firmware</i><small>chip &amp; flash address read from the file</small></div>
       <div style="--c:var(--cyan)"><span>🧪</span><b>Sketches</b><i>library/sketches</i><small>built for your board when you flash</small></div>
+      <div style="--c:var(--yellow, #ffd93d)"><span>🐍</span><b>MicroPython</b><i>library/micropython</i><small>files copied onto the board</small></div>
       <div style="--c:var(--lime)"><span>📚</span><b>Libraries</b><i>library/arduino-libraries</i><small>used automatically by sketches</small></div>
     </div>
     <div class="up-results" id="upResults" hidden></div>

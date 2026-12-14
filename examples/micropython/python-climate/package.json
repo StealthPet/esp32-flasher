@@ -1,0 +1,14 @@
+{
+  "name": "Python Climate Logger",
+  "type": "micropython",
+  "icon": "🌡️",
+  "category": "MicroPython",
+  "entry": "main.py",
+  "tagline": "DHT11 / DHT22 readings with MicroPython",
+  "description": "Reads temperature and humidity from a DHT11 or DHT22 sensor using MicroPython's built-in dht module and prints them every few seconds. Wire the sensor's data pin to the GPIO below, plus 3.3V and GND.",
+  "options": [
+    {"key": "DHT_PIN", "label": "Data pin", "type": "int", "default": 4},
+    {"key": "DHT_MODEL", "label": "Sensor model", "type": "int", "default": 22, "hint": "11 = DHT11, 22 = DHT22"},
+    {"key": "EVERY_S", "label": "Every (seconds)", "type": "int", "default": 3}
+  ]
+}

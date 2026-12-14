@@ -161,13 +161,15 @@ function renderAll() { renderPorts(); renderDevice(); renderTabs(); renderFilter
 
 function currentDevice() { return S.port ? S.devices[S.port] : null; }
 function portInfo() { return S.ports.find(p => p.device === S.port); }
+// "/dev/cu.usbserial-0001" -> "usbserial-0001", "/dev/ttyUSB0" -> "ttyUSB0", "COM7" stays "COM7"
+function portName(d) { return String(d || "").replace(/^\/dev\//, "").replace(/^cu\./, ""); }
 
 function renderPorts() {
   const sel = $("#portSel"); sel.innerHTML = "";
   if (!S.ports.length) sel.append(h("option", { value: "" }, "no serial ports"));
   for (const p of S.ports) {
     const dev = S.devices[p.device];
-    const label = `${p.device} · ${dev ? dev.chip_label : p.likely ? p.bridge : "not an ESP?"}`;
+    const label = `${portName(p.device)} · ${dev ? dev.chip_label : p.likely ? p.bridge : "not an ESP?"}` + (p.no_access ? " · 🔒 no permission" : "");
     sel.append(h("option", { value: p.device, selected: p.device === S.port }, label));
   }
   sel.disabled = !S.ports.length;
@@ -183,8 +185,8 @@ function renderDevice() {
     state = "ready"; name = dev.chip_label; desc = dev.description; text = dev.chip_label;
     sub = `${dev.flash} flash`;
   } else if (S.port && S.failed[S.port]) { state = "failed"; name = "No answer"; desc = "Hold BOOT and press ↻ to retry"; text = "ERR"; sub = S.port; }
-  else if (p && p.likely) { state = "scanning"; name = "Board found"; desc = `${p.bridge} on ${p.device} — press ↻ to identify`; sub = p.device; }
-  else { state = "scanning"; name = "Looking for boards…"; desc = p ? `${p.device} doesn't look like an ESP32` : "Plug an ESP32 into USB"; }
+  else if (p && p.likely) { state = "scanning"; name = "Board found"; desc = `${p.bridge} on ${portName(p.device)} — press ↻ to identify`; sub = portName(p.device); }
+  else { state = "scanning"; name = "Looking for boards…"; desc = p ? `${portName(p.device)} doesn't look like an ESP32` : "Plug an ESP32 into USB"; }
   box.dataset.state = state;
   $("#chipName").textContent = name; $("#chipDesc").textContent = desc;
   $("#chipText").textContent = text; $("#chipSub").textContent = sub;
@@ -216,6 +218,7 @@ function renderTabs() {
   $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === S.tab));
   $("#cntFirmware").textContent = tabItems("firmware").length;
   $("#cntSketch").textContent = tabItems("sketch").length;
+  $("#cntPython").textContent = tabItems("python").length;
   $("#cntCustom").textContent = tabItems("custom").length;
   $("#cntLibs").textContent = allLibs().length;
   const libs = S.tab === "libraries";
@@ -296,11 +299,11 @@ function renderCards() {
     const chipPills = (it.chips && it.chips.length ? it.chips : ["any"]).map(c =>
       h("span", { class: `cp${dev && (c === dev.chip || c === "any") ? " ok" : ""}${it.source === "firmware" && it.cached.includes(c) ? " cached" : ""}` },
         c === "any" ? "ANY CHIP" : (S.chips[c] || c).replace("ESP32-", "").replace("ESP32", "ESP32")));
-    const ready = it.source === "firmware" ? (it.cached.length ? `● ${it.cached.length} offline` : "☁ auto-download") : it.source === "sketch" ? "⚙ builds for your chip" : "💾 ready to flash";
+    const ready = it.source === "firmware" ? (it.cached.length ? `● ${it.cached.length} offline` : "☁ auto-download") : it.source === "sketch" ? "⚙ builds for your chip" : it.source === "python" ? "🐍 copies to board" : "💾 ready to flash";
     const card = h("button", {
       class: `card${S.selected === it.id ? " sel" : ""}${fit === false ? " nofit" : ""}${sugg.has(it.id) ? " sug" : ""}`,
       style: `--h:${hue(it.category)};--n:${n++}`,
-      onclick: () => select(it.id), ondblclick: () => { select(it.id); zap(); },
+      onclick: () => select(S.selected === it.id && !S.busy ? null : it.id), ondblclick: () => { select(it.id); zap(); },
     },
       h("div", { class: "card-icon" }, it.icon || "📦"),
       h("div", {}, h("div", { class: "card-cat" }, it.category), h("div", { class: "card-name" }, it.name)),
@@ -349,11 +352,13 @@ function renderPad() {
     $("#padIcon").textContent = "❔"; $("#padName").textContent = "Pick something to flash";
     fitEl.textContent = "Choose a firmware or sketch above"; fitEl.className = "pad-fit";
     $("#padDesc").textContent = ""; $("#padLibs").innerHTML = ""; $("#padOpts").innerHTML = ""; $("#padLink").hidden = true;
+    $("#padClose").hidden = true; $("#padIcon").style.background = "";
     renderZap(); return;
   }
   $("#padIcon").textContent = it.icon || "📦";
   $("#padIcon").style.background = `hsla(${hue(it.category)},100%,60%,.18)`;
   $("#padName").textContent = it.name;
+  $("#padClose").hidden = false;
   const fit = fits(it); const dev = currentDevice();
   const chipsTxt = it.chips && it.chips.length ? it.chips.map(c => S.chips[c] || c).join(" · ") : "any chip";
   if (fit === true) { fitEl.textContent = `✓ Ready for your ${dev.chip_label}`; fitEl.className = "pad-fit ok"; }
@@ -605,10 +610,15 @@ function bindUI() {
   $("#upFolder").addEventListener("click", () => pickUpload(true));
   $("#upOpenFolder").addEventListener("click", () => API.open_folder("library"));
   $("#upDone").addEventListener("click", closeUpload);
+  $("#padClose").addEventListener("click", () => { if (!S.busy) select(null); });
   $("#uploadModal").addEventListener("click", e => { if (e.target.id === "uploadModal") closeUpload(); });
   bindDragDrop();
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape") closeUpload();
+    if (e.key === "Escape") {
+      if (!$("#uploadModal").hidden) closeUpload();
+      else if (S.selected && !S.busy && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) select(null);
+      else if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) document.activeElement.blur();
+    }
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) zap();
   });
 }
@@ -639,8 +649,12 @@ function makeDemoApi() {
       catalog = await fetch("../catalog.json").then(r => r.json()).catch(() => ({ firmware: [], libraries: [] }));
       // real metadata for the bundled sketches (falls back to the built-in three)
       const ids = ["blink", "chip-info", "wifi-scanner", "wifi-dashboard", "access-point-panel", "ble-scanner", "neopixel-rainbow", "dht-sensor", "i2c-scanner", "oled-hello"];
-      const metas = await Promise.all(ids.map(id => fetch(`../library/sketches/${id}/package.json`).then(r => r.ok ? r.json() : null).catch(() => null)));
+      const metas = await Promise.all(ids.map(id => fetch(`../examples/sketches/${id}/package.json`).then(r => r.ok ? r.json() : null).catch(() => null)));
       if (metas.every(Boolean)) sketches.splice(0, sketches.length, ...metas.map((m, i) => ({ id: "pkg:" + ids[i], source: "sketch", name: m.name, icon: m.icon, category: m.category, tagline: m.tagline, description: m.description, chips: m.chips || [], cached: [], options: m.options || [], libraries: m.libraries || [] })));
+      const pyIds = ["python-blink", "python-web-switch", "python-climate"];
+      const mpChips = Object.keys((catalog.firmware.find(f => f.id === "micropython") || { builds: {} }).builds);
+      const pyMetas = await Promise.all(pyIds.map(id => fetch(`../examples/micropython/${id}/package.json`).then(r => r.ok ? r.json() : null).catch(() => null)));
+      pyMetas.forEach((m, i) => m && sketches.push({ id: "pkg:" + pyIds[i], source: "python", name: m.name, icon: m.icon, category: m.category, tagline: m.tagline, description: m.description, chips: mpChips, cached: [], options: m.options || [], libraries: [] }));
       const items = catalog.firmware.map(f => ({ id: "fw:" + f.id, source: "firmware", name: f.name, icon: f.icon, category: f.category, tagline: f.tagline, description: f.description, homepage: f.homepage, chips: Object.keys(f.builds), cached: f.id === "tasmota" ? ["esp32s3"] : [], erase: f.erase, options: [], libraries: [] }));
       setTimeout(() => { push({ type: "ports", ports: [{ device: "COM7", description: "USB-Enhanced-SERIAL CH9102", likely: true, bridge: "CH340 / CH9102", native_usb: false }, { device: "COM1", description: "Communications Port", likely: false, bridge: "Built-in / unknown" }], devices: {}, appeared: ["COM7"] }); push({ type: "device", port: "COM7", state: "probing" }); }, 900);
       const dev = { type: "device", port: "COM7", state: "ready", chip: "esp32s3", chip_label: "ESP32-S3", description: "ESP32-S3 (QFN56) (revision v0.2)", features: "WiFi, BLE, Embedded PSRAM 8MB", mac: "F4:12:FA:9C:3E:08", flash: "16MB", psram: true };

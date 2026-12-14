@@ -31,13 +31,55 @@ import importer
 # --------------------------------------------------------------------------- paths
 
 FROZEN = getattr(sys, "frozen", False)
-# Writable folder next to the script / exe (library, downloads, tools, settings).
-APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
-# Read-only bundled resources (ui/, catalog.json, bundled sketches). Same as APP_DIR unless frozen.
-RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
+IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
 
+
+def _user_data_dir() -> Path:
+    """Per-user writable folder: used by the packaged Mac/Linux apps (their bundle is read-only)."""
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "ESP32 Flasher"
+    if IS_MAC:
+        return Path.home() / "Library" / "Application Support" / "ESP32 Flasher"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "esp32-flasher"
+
+
+def _writable(folder: Path) -> bool:
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / ".write-test"
+        probe.write_text("ok")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _app_dir() -> Path:
+    """Writable folder for library, downloads, tools and settings.
+    From source: the project folder. Windows .exe: next to the exe (portable), unless that's
+    read-only (e.g. Program Files). Mac .app / Linux build: the per-user data folder."""
+    if os.environ.get("ESP32_FLASHER_HOME"):
+        return Path(os.environ["ESP32_FLASHER_HOME"]).expanduser().resolve()
+    if not FROZEN:
+        here = Path(__file__).resolve().parent
+        return here if _writable(here) else _user_data_dir()
+    if os.name == "nt":
+        here = Path(sys.executable).resolve().parent
+        if _writable(here):
+            return here
+    return _user_data_dir()
+
+
+APP_DIR = _app_dir()
+# Read-only bundled resources (ui/, catalog.json, bundled sketches). Same as APP_DIR unless frozen.
+RES_DIR = Path(getattr(sys, "_MEIPASS", None) or (Path(sys.executable).resolve().parent if FROZEN
+                                                    else Path(__file__).resolve().parent))
+
+# Your uploads (never part of the git repo - library/ is in .gitignore).
 LIB_DIR = APP_DIR / "library"
-BUNDLED_LIB_DIR = RES_DIR / "library"
+# Examples that ship with the app (sketches/, micropython/), read-only.
+BUNDLED_LIB_DIR = RES_DIR / "examples"
 DOWNLOAD_DIR = APP_DIR / "downloads"
 TOOLS_DIR = APP_DIR / "tools"
 BUILD_DIR = APP_DIR / "cache" / "sketch-builds"
@@ -99,17 +141,48 @@ def esptool_cmd(args: list[str]) -> list[str]:
     return [sys.executable, "-u", "-m", "esptool", *args]
 
 
+def mpremote_cmd(args: list[str]) -> list[str]:
+    """mpremote copies files onto a board running MicroPython."""
+    if FROZEN:  # the packaged app re-launches itself in mpremote mode (see app.py)
+        return [sys.executable, "--run-mpremote", *args]
+    return [sys.executable, "-u", "-m", "mpremote", *args]
+
+
+def mpremote_available() -> bool:
+    if FROZEN:
+        return True
+    try:
+        import importlib.util
+        return importlib.util.find_spec("mpremote") is not None
+    except Exception:
+        return False
+
+
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
 
 
-def run_process(cmd: list[str], on_line, cancel: threading.Event | None = None, cwd=None) -> int:
-    """Run a process, calling on_line(text) for every line (\\r or \\n terminated)."""
+def run_process(cmd: list[str], on_line, cancel: threading.Event | None = None, cwd=None,
+                timeout: float | None = None) -> int:
+    """Run a process, calling on_line(text) for every line (\\r or \\n terminated).
+    With a timeout the process is killed after that many seconds (returns a non-zero code)."""
     env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", NO_COLOR="1", TERM="dumb")
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
         cwd=cwd, env=env, creationflags=_NO_WINDOW,
     )
+    timer = threading.Timer(timeout, proc.kill) if timeout else None
+    if timer:
+        timer.daemon = True
+        timer.start()
+    try:
+        return _pump(proc, on_line, cancel)
+    finally:
+        if timer:
+            timer.cancel()
+
+
+def _pump(proc, on_line, cancel) -> int:
     buf = b""
     while True:
         if cancel is not None and cancel.is_set():
@@ -146,14 +219,64 @@ def esptool_hint(output: str) -> str:
     if "failed to connect" in o or "no serial data received" in o or "wrong boot mode" in o:
         return ("The board didn't enter download mode. Hold the BOOT button, press Upload, "
                 "and let go once you see 'Connecting...'. Also try a different USB cable (some are charge-only).")
-    if "could not open port" in o or "access is denied" in o or "permissionerror" in o or "port is busy" in o:
-        return ("Couldn't open the port. Close Arduino IDE, PuTTY or any other serial monitor using this board, "
-                "or unplug it and plug it back in.")
+    if IS_LINUX and ("permission denied" in o or "errno 13" in o):
+        return serial_permission_hint()
+    if ("could not open port" in o or "access is denied" in o or "permissionerror" in o or "port is busy" in o
+            or "resource busy" in o or "errno 16" in o):
+        others = "PuTTY" if os.name == "nt" else "screen, minicom"
+        extra = (" On Linux, ModemManager can grab new boards for a few seconds after you plug them in. "
+                 "Wait a moment and try again.") if IS_LINUX else ""
+        return (f"Couldn't open the port. Close Arduino IDE, {others} or any other serial monitor using this board, "
+                "or unplug it and plug it back in." + extra)
     if "chip stopped responding" in o or "timed out" in o or "invalid head of packet" in o:
         return "The connection dropped mid-transfer. Pick a lower baud rate (e.g. 115200) and try again."
     if "wrong --chip" in o or "this chip is" in o:
         return "This firmware was built for a different chip than the one connected."
     return ""
+
+
+def serial_group(device: str = "") -> str:
+    """The group that owns serial ports on this Linux system (dialout on Debian/Ubuntu, uucp on Arch)."""
+    try:
+        import grp
+        if device and os.path.exists(device):
+            return grp.getgrgid(os.stat(device).st_gid).gr_name
+        for name in ("dialout", "uucp"):
+            try:
+                grp.getgrnam(name)
+                return name
+            except KeyError:
+                pass
+    except Exception:
+        pass
+    return "dialout"
+
+
+def serial_permission_hint(device: str = "") -> str:
+    g = serial_group(device)
+    return (f"Your user isn't allowed to use serial ports yet. Run:  sudo usermod -aG {g} $USER  "
+            "then log out and back in (or restart). You only need to do this once.")
+
+
+def port_accessible(device: str) -> bool:
+    if os.name == "nt" or not os.path.exists(device):
+        return True
+    return os.access(device, os.R_OK | os.W_OK)
+
+
+# macOS lists a few serial ports that are never a board.
+_IGNORED_PORT_WORDS = ("bluetooth-incoming-port", "debug-console", "wlan-debug")
+
+def mpremote_hint(output: str) -> str:
+    o = output.lower()
+    if "no space" in o or "enospc" in o or "errno 28" in o:
+        return "The board's filesystem is full. Remove some files (e.g. with Thonny) or wipe the board."
+    if "could not enter raw repl" in o or "failed to access" in o or "could not open" in o:
+        return ("The board didn't answer. Close Thonny or any other program using the port, "
+                "unplug the board, plug it back in and try again.")
+    if IS_LINUX and ("permission denied" in o or "errno 13" in o):
+        return serial_permission_hint()
+    return "See the log for details. Unplugging the board and trying again often helps."
 
 
 # --------------------------------------------------------------------------- http
@@ -286,8 +409,7 @@ class Catalog:
             if not root.exists() or root.resolve() in seen_dirs:
                 continue
             seen_dirs.append(root.resolve())
-            # When running from source both are the same folder; "imported" in package.json
-            # is what marks a package as the user's own.
+            # Packages in library/ marked "imported" are the user's own (removable).
             user_root = root.resolve() == LIB_DIR.resolve()
             for entry in self._entries(root):
                 pkg = self._load_package(entry, user_root)
@@ -299,7 +421,7 @@ class Catalog:
         """Packages live in library/firmware/ and library/sketches/ (older loose ones at the top)."""
         out = []
         for entry in sorted(root.iterdir()):
-            if entry.name in (importer.FIRMWARE_DIR, importer.SKETCH_DIR) and entry.is_dir():
+            if entry.name in (importer.FIRMWARE_DIR, importer.SKETCH_DIR, importer.MICROPYTHON_DIR) and entry.is_dir():
                 out += sorted(entry.iterdir())
             elif entry.name != importer.ARDUINO_LIB_DIR:
                 out.append(entry)
@@ -351,6 +473,8 @@ class Catalog:
         bins = list(path.glob("*.bin"))
         if meta.get("type") == "arduino" or (not meta and inos):
             kind = "sketch"
+        elif meta.get("type") == "micropython" or (not meta and any(path.glob("*.py"))):
+            kind = "micropython"
         elif meta.get("files") or meta.get("builds"):
             kind = "custom"
         elif bins:
@@ -383,8 +507,19 @@ class Catalog:
                 "cached": [c for c in chips if self.cached_file(fw["id"], c)],
                 "erase": bool(fw.get("erase", False)), "options": [], "libraries": [],
             })
+        mp_chips = list(self.firmware.get("micropython", {}).get("builds", {}).keys())
         for pkg in self.packages.values():
             m = pkg["meta"]
+            if pkg["kind"] == "micropython":
+                out.append({
+                    "id": "pkg:" + pkg["id"], "source": "python", "name": m.get("name"),
+                    "icon": m.get("icon", "🐍"), "category": m.get("category", "MicroPython"),
+                    "tagline": m.get("tagline", ""), "description": m.get("description", ""),
+                    "homepage": m.get("homepage", ""), "chips": m.get("chips") or mp_chips, "cached": [],
+                    "erase": False, "options": m.get("options", []), "libraries": [],
+                    "removable": pkg["user"],
+                })
+                continue
             if pkg["kind"] == "sketch":
                 chips = m.get("chips") or [c for c in ARDUINO_FQBN if c not in ("esp32c5", "esp32p4")]
             else:
@@ -631,7 +766,10 @@ class SerialMonitor:
         self.events.emit("monitor", state="opening", port=port, baud=baud)
         ser = self._open(port, baud)
         if not ser:
-            self.events.emit("monitor", state="error", port=port, text=f"Couldn't open {port}.")
+            text = f"Couldn't open {port}."
+            if not port_accessible(port):
+                text += " " + serial_permission_hint(port)
+            self.events.emit("monitor", state="error", port=port, text=text)
             return
         self._ser = ser
         self.events.emit("monitor", state="open", port=port, baud=baud)
@@ -664,7 +802,7 @@ class SerialMonitor:
 
 class Controller:
     def __init__(self):
-        for d in (LIB_DIR / importer.FIRMWARE_DIR, LIB_DIR / importer.SKETCH_DIR,
+        for d in (LIB_DIR / importer.FIRMWARE_DIR, LIB_DIR / importer.SKETCH_DIR, LIB_DIR / importer.MICROPYTHON_DIR,
                   LIB_DIR / importer.ARDUINO_LIB_DIR, DOWNLOAD_DIR):
             d.mkdir(parents=True, exist_ok=True)
         self.events = Events()
@@ -725,12 +863,16 @@ class Controller:
     def _scan(self) -> list[dict]:
         out = []
         for p in serial.tools.list_ports.comports():
+            if any(w in p.device.lower() for w in _IGNORED_PORT_WORDS):
+                continue
             bridge = USB_BRIDGES.get(p.vid or -1)
+            desc = p.description if p.description and p.description != "n/a" else p.device
             out.append({
-                "device": p.device, "description": p.description or p.device,
+                "device": p.device, "description": desc,
                 "vid": p.vid, "pid": p.pid, "likely": bridge is not None,
                 "bridge": bridge or ("USB serial" if p.vid else "Built-in / unknown"),
                 "native_usb": p.vid == 0x303A,
+                "no_access": not port_accessible(p.device),
             })
         out.sort(key=lambda d: (not d["likely"], d["device"]))
         return out
@@ -760,12 +902,19 @@ class Controller:
         return next((p for p in self.ports if p["device"] == port), None)
 
     # -- identify --------------------------------------------------------------
+    def _check_port(self, port: str):
+        """Linux: fail early with the one-line fix when the user can't open serial ports."""
+        if not port_accessible(port):
+            self.events.emit("device", port=port, state="failed")
+            raise JobError(f"No permission to open {port}.", serial_permission_hint(port))
+
     def identify(self, port: str) -> dict:
         return self._start_job("Identify", self._identify, port)
 
     def _identify(self, port: str, quiet=False, probe=True):
         if self.monitor.running and self.monitor.port == port:
             self.monitor.stop()
+        self._check_port(port)
         self.stage("connect", f"Talking to {port}...")
         self.events.emit("device", port=port, state="probing")
         lines: list[str] = []
@@ -863,6 +1012,7 @@ class Controller:
     def _upload(self, item_id: str, port: str, opts: dict):
         if self.monitor.running:
             self.monitor.stop()
+        self._check_port(port)
         dev = self.devices.get(port)
         if not dev:
             self.log(f"Identifying board on {port}...")
@@ -882,6 +1032,8 @@ class Controller:
             meta = pkg["meta"]
             erase = opts.get("erase", meta.get("erase", False))
             label = meta.get("name", key)
+            if pkg["kind"] == "micropython":
+                return self._upload_python(pkg, port, dev, opts)
             if pkg["kind"] == "sketch":
                 files = self._compile_sketch(pkg, chip, opts.get("options", {}), dev)
             else:
@@ -895,6 +1047,111 @@ class Controller:
             time.sleep(0.6)
             self.monitor.start(port, int(self.settings.get("monitor_baud", 115200)))
         return f"{label} is on your {dev['chip_label']}"
+
+    # MicroPython projects ---------------------------------------------------------
+    def _mp_ping(self, port: str, attempts: int = 2) -> bool:
+        """Is MicroPython answering on this port? (Interrupts whatever script is running.)"""
+        for i in range(attempts):
+            self._cancel_check()
+            out: list[str] = []
+            run_process(mpremote_cmd(["connect", port, "exec", "import sys; print('MP-OK', sys.implementation.name)"]),
+                        out.append, self._cancel, timeout=15)
+            if any("MP-OK micropython" in l for l in out):
+                return True
+            if i < attempts - 1:
+                time.sleep(2)
+        return False
+
+    def _cancel_check(self):
+        if self._cancel.is_set():
+            raise JobCancelled()
+
+    def _stage_python(self, pkg: dict, values: dict) -> Path:
+        """Copy the project to a staging folder, add config.py from the options and main.py if asked."""
+        meta = pkg["meta"]
+        stage = APP_DIR / "cache" / "mp-stage" / pkg["id"]
+        if stage.exists():
+            shutil.rmtree(stage)
+        shutil.copytree(pkg["dir"], stage, ignore=shutil.ignore_patterns(
+            "package.json", "*.pyc", *importer.SKIP_NAMES))
+        config = [o for o in meta.get("options", []) if o.get("key") != "run_on_boot"]
+        if config:
+            lines = ["# Generated by ESP32 Flasher from the options you chose."]
+            for o in config:
+                k, t = o["key"], o.get("type", "text")
+                v = values.get(k, o.get("default", ""))
+                if t == "int":
+                    try:
+                        v = int(str(v).strip())
+                    except ValueError:
+                        raise JobError(f"'{o.get('label', k)}' must be a whole number.")
+                elif t == "bool":
+                    v = v in (True, "true", "1", 1, "on")
+                else:
+                    v = str(v)
+                lines.append(f"{k} = {v!r}")
+            (stage / "config.py").write_text("\n".join(lines) + "\n", "utf-8")
+        entry = meta.get("entry")
+        run_on_boot = values.get("run_on_boot", True) not in (False, "false", "0", 0, "off")
+        if entry and entry != "main.py" and run_on_boot and (stage / entry).exists():
+            shutil.copy2(stage / entry, stage / "main.py")
+        return stage
+
+    def _upload_python(self, pkg: dict, port: str, dev: dict, opts: dict):
+        meta = pkg["meta"]
+        name = meta.get("name", pkg["id"])
+        chip = dev["chip"]
+        if not mpremote_available():
+            self.stage("connect", "Installing the MicroPython file tool (one time)...", None)
+            self.log("Installing mpremote, the official MicroPython file tool (one time)...", "accent")
+            rc = run_process([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "mpremote>=1.22"],
+                             lambda l: self.log(l, "dim"), self._cancel, timeout=300)
+            if rc != 0 or not mpremote_available():
+                raise JobError("Couldn't install the MicroPython file tool (mpremote).",
+                               "Check your internet connection, or run:  pip install mpremote")
+        stage = self._stage_python(pkg, opts.get("options", {}) or {})
+        files = [f for f in stage.rglob("*") if f.is_file()]
+        self.stage("connect", "Checking for MicroPython on the board...", None)
+        if not self._mp_ping(port):
+            mp = self.catalog.firmware.get("micropython")
+            if not mp:
+                raise JobError("This board isn't running MicroPython.", "Flash MicroPython first, then try again.")
+            self._check_chip(list(mp.get("builds", {})), chip, "MicroPython")
+            self.log(f"MicroPython isn't on this {dev['chip_label']} yet, so it's being installed first.", "accent")
+            fw_files = [self._fetch_firmware(mp, chip)]
+            self._flash(port, chip, fw_files, int(opts.get("baud") or self.settings.get("baud", 460800)), True)
+            self._set_current(port, {"name": "MicroPython", "id": "micropython", "version": "",
+                                     "label": "MicroPython", "empty": False})
+            self.stage("connect", "Waiting for MicroPython to start...", None)
+            time.sleep(2)
+            if not self._mp_ping(port, attempts=6):
+                raise JobError("MicroPython was installed but isn't answering yet.",
+                               "Unplug the board, plug it back in and press FLASH again.")
+        items = sorted(p.name for p in stage.iterdir())
+        self.stage("write", f"Copying {len(files)} file{'s' if len(files) != 1 else ''} to the board...", 0)
+        self.log(f"Copying {name} to the board: {', '.join(items)}", "accent")
+        done, lines = 0, []
+
+        def on_line(l):
+            nonlocal done
+            lines.append(l)
+            self.log(l, "dim")
+            if l.startswith("cp "):
+                done += 1
+                self.stage("write", f"Copying files ({min(done, len(files))}/{len(files)})...",
+                           min(99.0, done * 100 / max(len(files), 1)))
+        rc = run_process(mpremote_cmd(["connect", port, "fs", "cp", "-r", *items, ":", "+", "reset"]),
+                         on_line, self._cancel, cwd=str(stage), timeout=600)
+        if rc != 0:
+            raise JobError("Copying the files to the board failed.", mpremote_hint("\n".join(lines)))
+        self.stage("write", "Done", 100)
+        self.log(f"✔ {name} copied to {dev['chip_label']} and restarted!", "success")
+        self._set_current(port, {"name": "MicroPython", "id": "micropython", "version": "",
+                                 "label": f"MicroPython running {name}", "empty": False})
+        if self.settings.get("auto_monitor", True):
+            time.sleep(1.5)
+            self.monitor.start(port, 115200)
+        return f"{name} is on your {dev['chip_label']}"
 
     def _check_chip(self, chips: list[str], chip: str, name: str):
         if chips and chip not in chips:
@@ -1149,6 +1406,7 @@ class Controller:
         def job():
             if self.monitor.running:
                 self.monitor.stop()
+            self._check_port(port)
             self.stage("erase", "Erasing the whole flash chip...", None)
             lines = []
             rc = run_process(esptool_cmd(["--port", port, "--after", _c("hard-reset"), _c("erase-flash")]),

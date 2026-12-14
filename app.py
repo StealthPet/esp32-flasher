@@ -1,9 +1,13 @@
 """
 ESP32 Flasher - pick firmware, plug in a board, hit FLASH.
 
-Run:  python app.py
+Run:  python app.py            (Windows, macOS, Linux)
+      python app.py --self-test  checks everything that doesn't need a window, prints JSON
+      python app.py --smoke      opens the window, checks the UI rendered, closes again
 """
+import os
 import sys
+import tempfile
 
 # When packaged as an .exe, the app re-launches itself to run esptool.
 if len(sys.argv) > 1 and sys.argv[1] == "--run-esptool":
@@ -11,15 +15,30 @@ if len(sys.argv) > 1 and sys.argv[1] == "--run-esptool":
     sys.argv = ["esptool", *sys.argv[2:]]
     esptool._main()
     sys.exit(0)
+if len(sys.argv) > 1 and sys.argv[1] == "--run-mpremote":
+    from mpremote.main import main as _mpremote_main
+    sys.argv = ["mpremote", *sys.argv[2:]]
+    sys.exit(_mpremote_main())
 
-import os
+import json
+import platform
 import subprocess
+import threading
+import time
 import webbrowser
 from pathlib import Path
+
+# Self-tests run against a throwaway data folder so they never touch your library.
+if ("--self-test" in sys.argv or "--smoke" in sys.argv) and not os.environ.get("ESP32_FLASHER_HOME"):
+    os.environ["ESP32_FLASHER_HOME"] = tempfile.mkdtemp(prefix="esp32-flasher-test-")
 
 import webview
 
 import core
+
+# pywebview only accepts letters, digits and spaces before the brackets.
+UPLOAD_FILTERS = ("Firmware sketches and libraries (*.bin;*.ino;*.py;*.mpy;*.zip;*.h;*.hpp;*.c;*.cpp)",
+                  "All files (*.*)")
 
 
 class Api:
@@ -109,8 +128,7 @@ class Api:
             result = self._window.create_file_dialog(kind)
         else:
             kind = getattr(fd, "OPEN", None) or webview.OPEN_DIALOG
-            result = self._window.create_file_dialog(kind, allow_multiple=True, file_types=(
-                "Firmware, sketches & libraries (*.bin;*.ino;*.zip;*.h;*.hpp;*.c;*.cpp)", "All files (*.*)"))
+            result = self._window.create_file_dialog(kind, allow_multiple=True, file_types=UPLOAD_FILTERS)
         if not result:
             return {"ok": False, "cancelled": True}
         paths = list(result) if isinstance(result, (list, tuple)) else [result]
@@ -151,7 +169,161 @@ class Api:
         return True
 
 
+def _gui_backend() -> str:
+    """Which web engine pywebview can use here (without opening a window)."""
+    if os.name == "nt":
+        import webview.platforms.winforms  # noqa: F401  (Edge WebView2)
+        return "edgechromium"
+    if core.IS_MAC:
+        import webview.platforms.cocoa  # noqa: F401
+        return "cocoa (WKWebView)"
+    errors = []
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        try:
+            gi.require_version("WebKit2", "4.1")
+        except ValueError:
+            gi.require_version("WebKit2", "4.0")
+        return "gtk (WebKitGTK)"
+    except Exception as e:
+        errors.append(f"gtk: {e}")
+    try:
+        import qtpy  # noqa: F401
+        from qtpy import QtWebEngineWidgets  # noqa: F401
+        return "qt (QtWebEngine)"
+    except Exception as e:
+        errors.append(f"qt: {e}")
+    raise RuntimeError("no web engine: " + "; ".join(errors))
+
+
+def self_test() -> int:
+    """Headless checks for CI and for 'does it work on my machine?'. Exit code 0 = all good."""
+    from webview.util import parse_file_type
+    import boardinfo
+    import importer
+
+    results: dict[str, dict] = {}
+
+    def check(name, fn):
+        try:
+            results[name] = {"ok": True, "value": fn()}
+        except Exception as e:
+            results[name] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+    check("platform", lambda: f"{platform.system()} {platform.release()} {platform.machine()}, "
+                              f"Python {platform.python_version()}, frozen={core.FROZEN}")
+    check("data folder writable", lambda: str(core.APP_DIR) if core._writable(core.APP_DIR) else 1 / 0)
+
+    def ui_files():
+        missing = [f for f in ("index.html", "app.js", "style.css") if not (core.RES_DIR / "ui" / f).exists()]
+        if missing:
+            raise FileNotFoundError(", ".join(missing))
+        return "index.html, app.js, style.css"
+    check("ui files", ui_files)
+
+    def catalog():
+        c = core.Catalog()
+        items = c.items()
+        sketches = [i for i in items if i["source"] == "sketch"]
+        python = [i for i in items if i["source"] == "python"]
+        assert len(c.firmware) >= 8 and len(sketches) >= 10 and len(python) >= 3, (len(c.firmware), len(sketches), len(python))
+        return (f"{len(c.firmware)} firmware, {len(sketches)} sketches, {len(python)} MicroPython projects, "
+                f"{len(c.libraries)} libraries")
+    check("catalog", catalog)
+
+    def esptool_runs():
+        lines = []
+        rc = core.run_process(core.esptool_cmd(["version"]), lines.append)
+        assert rc == 0, "\n".join(lines[-5:])
+        return next((l for l in lines if l.strip()), "?").strip()
+    check("esptool", esptool_runs)
+
+    def mpremote_ok():
+        lines = []
+        rc = core.run_process(core.mpremote_cmd(["version"]), lines.append, timeout=60)
+        assert rc == 0, "\n".join(lines[-5:]) or "mpremote not installed"
+        return next((l for l in lines if l.strip()), "?").strip()
+    check("mpremote", mpremote_ok)
+
+    check("serial ports", lambda: [p["device"] for p in core.Controller._scan(None)])
+    check("file dialog filters", lambda: [parse_file_type(f)[0] for f in UPLOAD_FILTERS])
+
+    def recognise_firmware():
+        head = bytearray(0x10000)
+        head[0] = 0xE9
+        banner = b"MicroPython v1.24.1 on 2024-11-29; Generic ESP32S3 module"
+        head[0x6000:0x6000 + len(banner)] = banner
+        fw = boardinfo.identify_firmware(bytes(head))
+        assert fw.get("id") == "micropython", fw
+        return fw["label"]
+    check("firmware recognition", recognise_firmware)
+
+    def sort_upload():
+        tmp = Path(tempfile.mkdtemp(prefix="esp32-flasher-upload-"))
+        sk = tmp / "My Sketch"
+        sk.mkdir()
+        (sk / "My Sketch.ino").write_text("void setup(){}\nvoid loop(){}\n")
+        lib = tmp / "libroot"
+        res = importer.Sorter(lib, set()).add_paths([str(sk)])
+        assert res and res[0]["status"] == "added" and res[0]["kind"] == "sketch", res
+        return f"sketch filed under {Path(res[0]['where']).as_posix()}"
+    check("upload sorting", sort_upload)
+
+    try:
+        results["web engine"] = {"ok": True, "value": _gui_backend()}
+    except Exception as e:
+        results["web engine"] = {"ok": False, "error": str(e)}
+
+    ok = all(r["ok"] for r in results.values())
+    report = json.dumps({"ok": ok, "checks": results}, indent=2)
+    if "--out" in sys.argv:  # packaged Windows app has no console: write the report to a file
+        Path(sys.argv[sys.argv.index("--out") + 1]).write_text(report, "utf-8")
+    if sys.stdout:
+        print(report)
+    return 0 if ok else 1
+
+
+SMOKE_JS = """(() => {
+  const cards = document.querySelectorAll('.card').length;
+  const tabs = document.querySelector('#tabs');
+  const side = document.querySelector('.side');
+  return { cards, tabs: tabs ? tabs.innerText.replace(/\\s+/g, ' ').trim() : null,
+           ready: !!(window.pywebview && window.pywebview.api) && cards > 0,
+           sidebarOverflow: side ? side.scrollHeight - side.clientHeight : null,
+           ua: navigator.userAgent };
+})()"""
+
+
+def smoke(window) -> None:
+    """Runs in a thread once the window exists: wait for the UI, report, close."""
+    result = {"ok": False}
+    try:
+        deadline = time.time() + 45
+        while time.time() < deadline:
+            time.sleep(1)
+            try:
+                r = window.evaluate_js(SMOKE_JS)
+            except Exception as e:
+                r = {"error": str(e)}
+            if isinstance(r, dict) and r.get("ready"):
+                result = {"ok": True, **r}
+                break
+            result = {"ok": False, "last": r}
+        result["renderer"] = getattr(webview, "renderer", "?")
+    finally:
+        print(json.dumps(result, indent=2), flush=True)
+        window.destroy()
+        time.sleep(1)
+        os._exit(0 if result.get("ok") else 1)
+
+
 def main():
+    if "--self-test" in sys.argv:
+        sys.exit(self_test())
+    if "--smoke" in sys.argv:  # never hang CI: hard stop after 2 minutes
+        threading.Timer(120, lambda: (print('{"ok": false, "error": "timeout"}', flush=True), os._exit(3))).start()
+
     api = Api()
     window = webview.create_window(
         "ESP32 Flasher",
@@ -169,7 +341,12 @@ def main():
         except Exception as e:  # older pywebview: the Upload button still works
             api._c.log(f"Drag-and-drop unavailable ({e}); use the Upload button.", "dim")
     window.events.loaded += hook_drop
-    webview.start(debug="--debug" in sys.argv)
+    # Window icon: .ico on Windows, .png on Linux. macOS takes the icon from the .app bundle.
+    icon = None if core.IS_MAC else core.RES_DIR / "ui" / ("app.ico" if os.name == "nt" else "app.png")
+    if icon and not icon.exists():
+        icon = None
+    webview.start(smoke if "--smoke" in sys.argv else None, window if "--smoke" in sys.argv else None,
+                  debug="--debug" in sys.argv, icon=str(icon) if icon else None)
 
 
 if __name__ == "__main__":

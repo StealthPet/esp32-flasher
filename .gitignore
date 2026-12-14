@@ -7,7 +7,7 @@ settings.json
 __pycache__/
 *.spec
 
-# your own uploads (kept local)
-library/firmware/
-library/arduino-libraries/
+# Your own uploads and library: never committed. Bundled examples live in examples/.
+/library/
+.venv/
 cache/

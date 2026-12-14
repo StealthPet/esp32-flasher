@@ -1,0 +1,13 @@
+{
+  "name": "Python Blink",
+  "type": "micropython",
+  "icon": "🐍",
+  "category": "MicroPython",
+  "entry": "main.py",
+  "tagline": "The hello-world of MicroPython",
+  "description": "Blinks an LED and prints to the serial monitor. A starting point for your own MicroPython code: open main.py on the board with Thonny to change it. MicroPython is installed first if the board doesn't have it.",
+  "options": [
+    {"key": "LED_PIN", "label": "LED pin", "type": "int", "default": 2, "hint": "most ESP32 dev boards: 2"},
+    {"key": "DELAY_MS", "label": "Blink speed (ms)", "type": "int", "default": 500}
+  ]
+}

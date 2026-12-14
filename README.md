@@ -11,6 +11,8 @@
 
 <p align="center">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-12%2B-999999">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-Ubuntu%20%C2%B7%20Debian%20%C2%B7%20Fedora%20%C2%B7%20Arch-FCC624">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB">
   <img alt="Chips" src="https://img.shields.io/badge/ESP32-classic%20%C2%B7%20S2%20%C2%B7%20S3%20%C2%B7%20C3%20%C2%B7%20C6%20%C2%B7%20H2-E7352C">
   <img alt="esptool" src="https://img.shields.io/badge/esptool-v4%20%26%20v5-555">
@@ -36,7 +38,9 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
 | ★ **Suggests what to flash** | Reads what's already on the board (e.g. *MicroPython v1.24.1*, Tasmota, ESPHome, WLED, an Arduino sketch, or empty) and recommends the best firmware for that chip, flash size and PSRAM. |
 | 📦 **Built-in firmware database** | MicroPython plus 7 flavours of Tasmota, downloaded from the official servers when you need them and kept for offline use. |
 | 🧪 **10 ready-to-use Arduino sketches** | Compiled for *your* board when you flash, with settings like Wi-Fi name or LED pin filled in through a form. No IDE needed. |
-| ⤒ **Upload & auto-sort** | Drop in `.bin` files, `.ino` sketches, `.zip` archives, Arduino libraries or whole project folders. The app works out what each one is and files it in the right folder. |
+| 🐍 **MicroPython projects** | Three ready-made Python examples, plus your own `.py` scripts and project folders. Flashing copies the files onto the board, and installs MicroPython first if it isn't there yet. |
+| ⤒ **Upload & auto-sort** | Drop in `.bin` files, `.ino` sketches, `.py` scripts, `.zip` archives, Arduino libraries or whole project folders. The app works out what each one is and files it in the right folder. |
+| 💻 **Windows, macOS and Linux** | Same app and look everywhere. Download a ready-made app from Releases, or run from source with a one-click launcher. |
 | 📚 **Library manager** | 49 popular Arduino libraries to install with one click. When a sketch is missing one, it's installed automatically. |
 | 🖥️ **Serial monitor** | Opens after flashing so you can watch the board boot, and has an input box for the MicroPython REPL or AT commands. |
 | 🩺 **Errors explained** | Common failures come with a plain-English fix, such as *"hold the BOOT button"* or *"close Arduino IDE, it's using the port"*. |
@@ -56,13 +60,32 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
 
 ## Quick start
 
-1. Install **[Python 3.10+](https://www.python.org/downloads/)**. Tick *"Add Python to PATH"* in the installer.
-2. Download this repository (**Code → Download ZIP**) and unzip it, or `git clone` it.
-3. Double-click **`Start ESP32 Flasher.bat`**. The first run installs `esptool`, `pyserial` and `pywebview` automatically.
-4. Plug in an ESP32. The chip graphic turns green when the board has been identified.
-5. Click a card, then **⚡ FLASH IT**. You can also double-click a card to flash it straight away.
+**Easiest:** download the app for your system from **[Releases](../../releases)** (no Python needed):
 
-You can also run it from a terminal with `python app.py`. Add `--debug` to open the web inspector.
+| System | Download | Then |
+|---|---|---|
+| Windows 10/11 | `ESP32-Flasher-Windows.zip` | Unzip and run `ESP32 Flasher.exe`. |
+| macOS 12+ (Apple Silicon) | `ESP32-Flasher-macOS.zip` | Unzip and drag **ESP32 Flasher** into Applications. The app isn't signed by Apple, so the first time **right-click it → Open → Open**. |
+| Linux (x86-64) | `ESP32-Flasher-Linux.tar.gz` | `tar xzf ESP32-Flasher-Linux.tar.gz && ./ESP32-Flasher/ESP32\ Flasher`. Run `./ESP32-Flasher/install-shortcut.sh` to add it to your app menu. |
+
+**From source** (any system, including Intel Macs and ARM Linux): install **[Python 3.10+](https://www.python.org/downloads/)**, download this repository (**Code → Download ZIP**, or `git clone`), then:
+
+| System | Start it with |
+|---|---|
+| Windows | Double-click **`Start ESP32 Flasher.bat`**. Tick *"Add Python to PATH"* when installing Python. |
+| macOS | Double-click **`Start ESP32 Flasher.command`** (or run `./start.sh`). |
+| Linux | `./start.sh`, and once: `./start.sh --install-shortcut` for the app menu. |
+
+The first run sets everything up in a private `.venv` folder (`esptool`, `pyserial`, `pywebview`, `mpremote`), so nothing is installed system-wide. On Linux the window uses your system's WebKitGTK when it's available (`sudo apt install python3-gi gir1.2-webkit2-4.1` on Ubuntu/Debian), otherwise Qt.
+
+Then:
+
+1. Plug in an ESP32. The chip graphic turns green when the board has been identified.
+2. Click a card, then **⚡ FLASH IT**. You can also double-click a card to flash it straight away. Click the card again, the **✕**, or press **Esc** to deselect it.
+
+Add `--debug` to open the web inspector, or `--self-test` to check that everything works on your computer.
+
+> **Linux:** to use serial ports your user must be in the `dialout` group (`uucp` on Arch). Run `sudo usermod -aG dialout $USER` once, then log out and back in. The app tells you if this is missing.
 
 > **Sketches and libraries** need the Arduino toolchain. Click **Set up now** in the Sketches tab. This is a one-time download of about 1.5–2 GB (needs about 4 GB of free space), after which everything works offline. If you already have Arduino IDE 2, its built-in `arduino-cli` is used.
 
@@ -91,7 +114,17 @@ You can also run it from a terminal with `python app.py`. Add `--debug` to open 
 | 🔗 I2C Scanner | Finds the address of every I2C device you wired up | SDA and SCL pins |
 | 🖼️ OLED Hello | Bouncing-ball demo plus uptime on a 128×64 SSD1306 OLED | SDA, SCL, I2C address |
 
-Every sketch has been compile-tested against **ESP32 Arduino core 4.0.0** for ESP32, S2, S3, C3, C6 and H2: 56 builds, 0 failures. Chips without the radio a sketch needs are skipped (Wi-Fi on H2, Bluetooth on S2). The Bluetooth scanner supports both the new core 4.x BLE API and the older 3.x one.
+### MicroPython projects (copied to the board)
+
+| Project | What it does | Settings |
+|---|---|---|
+| 🐍 Python Blink | Blinks an LED and prints to the serial monitor. A starting point for your own code | LED pin, speed |
+| 🌐 Python Web Switch | Joins your Wi-Fi and serves a page with ON / OFF buttons for a pin | Wi-Fi name and password, pin |
+| 🌡️ Python Climate Logger | DHT11 / DHT22 readings using MicroPython's built-in `dht` module | Data pin, sensor model, interval |
+
+Flashing a Python project checks whether the board is running MicroPython, installs it first if not, then copies the files with [`mpremote`](https://docs.micropython.org/en/latest/reference/mpremote.html) and restarts the board. The settings form becomes a `config.py` file on the board.
+
+Every Arduino sketch has been compile-tested against **ESP32 Arduino core 4.0.0** for ESP32, S2, S3, C3, C6 and H2: 56 builds, 0 failures. Chips without the radio a sketch needs are skipped (Wi-Fi on H2, Bluetooth on S2). The Bluetooth scanner supports both the new core 4.x BLE API and the older 3.x one.
 
 ## Suggestions for your board
 
@@ -119,8 +152,11 @@ Click **⤒ Upload to library**, or just **drag files onto the window**. You can
 library/
 ├── firmware/            💾 ready-to-flash images, with chip & flash address detected
 ├── sketches/            🧪 Arduino sketches (with their tabs and headers)
+├── micropython/         🐍 MicroPython projects (.py files, lib/ folders, web files)
 └── arduino-libraries/   📚 libraries, used automatically when sketches compile
 ```
+
+`library/` is yours: it's listed in `.gitignore`, so nothing you upload is ever committed or pushed. The examples that ship with the app live separately in `examples/`. The packaged apps keep your library in your user folder instead (`%LOCALAPPDATA%`, `~/Library/Application Support` or `~/.local/share`).
 
 | You upload | The app does |
 |---|---|
@@ -129,10 +165,11 @@ library/
 | An **ESP-IDF build folder** | Uses `flasher_args.json` for the exact files, addresses and chip. |
 | An **Arduino build folder** | Picks the merged image and ignores the `.elf` and `.map` files. |
 | An **`.ino` sketch** (file, folder or zip) | Copies it with its tabs and headers and renames the main file to match its folder, as Arduino requires. It is compiled for your chip when you flash it, and **any missing libraries are found and installed automatically**. |
+| **`.py` / `.mpy` files** or a folder containing them | Filed as a **MicroPython project**, keeping subfolders such as `lib/` and web files, and leaving out `__pycache__`, `.git` and virtual environments. If there's no `main.py`, you get a *"Run … at start-up"* option, which copies your script as `main.py` so it starts by itself. |
 | An **Arduino library** (`.zip` from GitHub, a folder, or loose `.h`/`.cpp` files) | Recognised by `library.properties`, so the bundled examples aren't mistaken for sketches. Uploading a library again replaces it with the new version. |
 | Anything else | Listed as *skipped*, with the reason. |
 
-Uploads appear under **My Uploads**, and uploaded sketches also appear under Sketches. Anything you uploaded can be removed again from inside the app. Archives are unpacked safely: paths that try to escape the folder are refused, and so are archives that would unpack to more than 1 GB.
+Uploads appear under **My Uploads**. Uploaded sketches also appear under Sketches, and Python projects under Python. Anything you uploaded can be removed again from inside the app. Archives are unpacked safely: paths that try to escape the folder are refused, and so are archives that would unpack to more than 1 GB.
 
 ## Adding to the built-in database
 
@@ -161,7 +198,7 @@ A build uses either a fixed `url`, or a `page` plus a regex `pattern`. With a pa
 </details>
 
 <details>
-<summary><b>Add a sketch with a settings form</b> (<code>library/sketches/&lt;name&gt;/package.json</code>)</summary>
+<summary><b>Add a sketch with a settings form</b> (<code>examples/sketches/&lt;name&gt;/package.json</code>)</summary>
 
 ```json
 {
@@ -185,16 +222,23 @@ A build uses either a fixed `url`, or a `page` plus a regex `pattern`. With a pa
 The values entered in the form are written to `options.h` as `#define`s. Load them in the sketch with `#if __has_include("options.h")` / `#include "options.h"`. The option types are `int`, `hex`, `text`, `password` and `bool`. Passwords are never saved to disk.
 </details>
 
+<details>
+<summary><b>Add a MicroPython project</b> (<code>examples/micropython/&lt;name&gt;/</code>)</summary>
+
+Put the project's files (`main.py`, `lib/`...) in the folder, plus a `package.json` with `"type": "micropython"` and the same `options` format as sketches. The form values are written to `config.py` on the board, so `from config import WIFI_SSID` works in your code.
+</details>
+
 ## How it works
 
 ```
-app.py        window (pywebview / Edge WebView2) + bridge between the UI and Python
-core.py       board detection, downloads, arduino-cli compiling, esptool flashing
+app.py        window (pywebview: Edge WebView2 / WKWebView / WebKitGTK or Qt) + UI bridge, --self-test, --smoke
+core.py       board detection, downloads, arduino-cli compiling, esptool flashing, mpremote copying
 importer.py   the upload sorter: reads .bin headers, unpacks zips, classifies sketches/libraries
 boardinfo.py  reads what's on a board (partition table, otadata, firmware fingerprints) + suggestions
 catalog.json  firmware + library database
 ui/           the interface (HTML/CSS/JS)
-library/      firmware/, sketches/, arduino-libraries/
+examples/     bundled Arduino sketches and MicroPython projects
+library/      your uploads: firmware/, sketches/, micropython/, arduino-libraries/ (git-ignored)
 downloads/    cached firmware (created on first download)
 tools/        arduino-cli (downloaded when needed)
 ```
@@ -204,17 +248,22 @@ tools/        arduino-cli (downloaded when needed)
 - **Downloads** resume where they stopped and retry if the connection drops.
 - To preview the UI in a normal browser with a simulated ESP32-S3, serve the folder (e.g. `python -m http.server`) and open `ui/index.html?demo`.
 
-## Build a standalone .exe
+## Build the standalone apps
 
-Run **`build_exe.bat`**. It creates `dist\ESP32 Flasher\ESP32 Flasher.exe`, which runs on PCs without Python. Keep the folder together: `library/`, `downloads/` and `tools/` are created next to the exe.
+Run **`python build.py`** (or `build_exe.bat` on Windows) after `pip install -r requirements.txt pyinstaller`. It builds the app for the system you run it on: a Windows `.exe` folder, a macOS `.app`, or a Linux folder (with `pywebview[qt]` installed, so it brings its own web engine). PyInstaller can't cross-compile, so **GitHub Actions** builds all three. Every push runs the self-test and opens the real window on Windows, macOS and Linux, and pushing a tag like `v1.1.0` publishes the three downloads as a release.
+
+The Windows `.exe` is portable: `library/`, `downloads/` and `tools/` are created next to it (or in `%LOCALAPPDATA%\ESP32 Flasher` if that folder is read-only).
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| No port appears | Install the USB driver: [CP210x](https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers) or [CH340/CH9102](https://www.wch-ic.com/downloads/CH341SER_EXE.html). Try another cable, because many only charge. |
+| No port appears | Try another cable, because many only charge. Windows: install the [CP210x](https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers) or [CH340/CH9102](https://www.wch-ic.com/downloads/CH341SER_EXE.html) driver. macOS 11+ has these drivers built in. Linux: if a CH340 board shows up and vanishes again, `sudo apt remove brltty` (it grabs those chips on Ubuntu). |
+| Linux: "No permission to open /dev/ttyUSB0" | `sudo usermod -aG dialout $USER` (Arch: `uucp`), then log out and back in. |
 | "Failed to connect" | Hold **BOOT**, click FLASH IT, and let go when the log shows `Connecting...`. |
-| "Couldn't open the port" | Close Arduino IDE, PuTTY or any other serial monitor, or unplug the board and plug it back in. |
+| "Couldn't open the port" | Close Arduino IDE, Thonny, PuTTY/screen or any other serial monitor, or unplug the board and plug it back in. On Linux, ModemManager can hold new boards for a few seconds, so wait a moment and try again. |
+| Python project: "board didn't answer" | Close Thonny if it's open, unplug the board and plug it back in. The app installs MicroPython itself if the board doesn't have it. |
+| macOS: "app can't be opened" | It isn't signed by Apple. Right-click it → **Open** → **Open**, or allow it in System Settings → Privacy & Security. |
 | Upload stops halfway | Choose the **115k** upload speed. |
 | Board boot-loops after flashing | Turn on **Wipe flash before writing** and flash again. |
 | Sketch won't compile | Read the first error in the log. Missing libraries are installed automatically. For a library that isn't in the Arduino index, upload its `.zip`. |
@@ -225,7 +274,7 @@ Board detection, firmware recognition (against real MicroPython and Tasmota imag
 
 ## Credits
 
-Built on [esptool](https://github.com/espressif/esptool), [arduino-cli](https://github.com/arduino/arduino-cli), the [ESP32 Arduino core](https://github.com/espressif/arduino-esp32) and [pywebview](https://pywebview.flowrl.com/).
+Built on [esptool](https://github.com/espressif/esptool), [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html), [arduino-cli](https://github.com/arduino/arduino-cli), the [ESP32 Arduino core](https://github.com/espressif/arduino-esp32) and [pywebview](https://pywebview.flowrl.com/).
 Firmware is downloaded from the official [MicroPython](https://micropython.org) and [Tasmota](https://tasmota.github.io) servers. It isn't bundled here, and each project's own licence applies.
 
 ## Licence
