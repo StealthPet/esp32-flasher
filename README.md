@@ -27,6 +27,7 @@
   <a href="#screenshots">Screenshots</a> ·
   <a href="#whats-on-this-board">What's on a board</a> ·
   <a href="#boards-that-talk-to-each-other-esp-now">ESP-NOW pairing</a> ·
+  <a href="#adding-a-screen">Screen setup</a> ·
   <a href="#over-wi-fi">Over Wi-Fi</a> ·
   <a href="#uploading-your-own-files">Uploads</a> ·
   <a href="#troubleshooting">Troubleshooting</a>
@@ -63,6 +64,7 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
 | 🖥️ **Serial monitor and plotter** | Opens after flashing so you can watch the board boot, and has an input box for the REPL or AT commands. The **PLOT** tab graphs numbers the board prints (`temp:21.5,hum:40` or plain columns), like Arduino's Serial Plotter. |
 | 🔍 **See what's on a board** | **🔍 What's on it** (in the Board tools row under the port) shows a map of the board's flash: each program with its name, version, build date and how full its slot is, which one is running, the saved settings (passwords and keys hidden), and the files in LittleFS or SPIFFS, which you can preview or copy off. Read-only, over one connection, in a few seconds. |
 | 🔗 **ESP-NOW pairing** | Projects that talk board-to-board over ESP-NOW are scanned for their channel, tag and keys (PMK / LMK). The app shows which projects pair with each other and warns about example or guessable keys. **Pair boards** flashes every plugged-in board with its own project (a transmitter and a receiver, say) after writing the same new random keys into each one, and **Regenerate keys** swaps in new keys with one click. |
+| 🖥️ **Screen setup** | Pick your screen (SSD1306 or SH1106 OLED, ST7735, ST7789, ILI9341 or GC9A01 TFT), its size and how many pins it has, then choose a board pin for each wire. The app suggests pins that suit your chip and warns about ones that clash with flash, USB, boot or strapping. It then writes the pins into your project: it changes the screen pin lines it finds in your code, or adds a small `screen.h` / `screen.py` that starts the screen if the project has none. It can also copy the scripts off a MicroPython board first. |
 | 🔁 **Many boards at once** | With several boards plugged in, tick *Flash all connected boards* to put the same thing on every one. |
 | 🩺 **Errors explained** | Common failures come with a plain-English fix, such as *"hold the BOOT button"* or *"close Arduino IDE, it's using the port"*. On Windows, a board whose USB chip has no driver is spotted and you get a link to the right driver. |
 
@@ -91,7 +93,7 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/libraries.png" alt="Arduino library manager"><br><sub><b>Libraries.</b> One-click install, plus anything you've uploaded.</sub></td>
-    <td width="50%"></td>
+    <td width="50%"><img src="docs/screenshots/screen.png" alt="Screen setup window"><br><sub><b>Screen setup.</b> Match each screen pin to a board pin, with suggestions for your chip, and see the code lines that will change.</sub></td>
   </tr>
 </table>
 
@@ -273,6 +275,33 @@ The selected project shows a **📶 ESP-NOW link** box with the channel, the tag
 
 Keys are secrets: the app never shows them on screen or writes them to its log, only a short fingerprint so you can see which projects match. If your project's files were ever shared publicly, regenerate the keys.
 
+## Adding a screen
+
+**🖥️ Screen setup…** (under **FLASH IT**, or in **More…** board tools) sets a project up for the screen you've wired to your board.
+
+1. **Pick the screen:** type, size, and how many pins its header has (4-pin I2C, 6, 7 or 8-pin SPI, or the 14-pin ILI9341 with touch). For a 4-pin OLED you also pick its I2C address.
+2. **Wire it:** each screen pin gets a row with its wire colour and a list of the board's pins. ★ marks the suggested pin, ⚠ a risky one. The suggestions use the chip's own I2C / SPI pins where those are safe, and otherwise spare GPIOs. If you choose a pin that's used for flash, doesn't exist, is input-only, or is already taken, the app says why and won't continue. Boot, strapping, USB and serial pins get a warning instead (on a classic ESP32, GPIO12 at boot can stop the board starting, so that one is flagged strongly). If no board is plugged in, you pick the chip.
+3. **Pick the project** and press **✍️ Write into project**. A preview shows each line that will change before anything is written.
+
+What happens to the project depends on what's in it:
+
+| The project… | What the app does |
+|---|---|
+| has settings fields for its pins (like the bundled **OLED Hello**) | fills in those fields; the code isn't touched |
+| already has screen code: Adafruit SSD1306 / SH110X / ST7735 / ST7789 / ILI9341 / GC9A01A, U8g2, ThingPulse, or MicroPython `ssd1306` / `sh1106` / `st7789` | changes the pin numbers in its `#define`s, constants, `Pin(...)` calls and constructors, and the size where the code sets one. If the sketch never tells `Wire` / `SPI` which pins to use, it adds `Wire.begin(sda, scl)` or `SPI.begin(...)` at the top of `setup()`, and a line that switches the backlight on if there's a BLK pin |
+| uses TFT_eSPI | passes the pins to the compiler for this sketch only, so TFT_eSPI's shared `User_Setup.h` and your other sketches are left alone |
+| has no screen code yet | adds `screen.h` (Arduino) or `screen.py` plus the driver (MicroPython) and a line in `setup()` / `main.py` that starts the screen, and adds the library it needs to the project so it's installed when you flash |
+
+**✨ New screen test** makes a small project in your library that starts the screen, shows colour bars and "Screen ready". It's a quick way to check your wiring before you change your own code.
+
+Only the app's copy in `library/` changes; the files you uploaded from are left alone. The app remembers the setup for each project, so the window opens with your pins next time.
+
+**Reading the code off a board:** **📥 Read scripts off the board** copies the scripts from a board running MicroPython (or another firmware with a LittleFS / SPIFFS filesystem) into your library as a new project, ready for the screen pins to be added. Arduino programs can't be read back this way, because only the compiled program is on the board, not the sketch. For those, upload the sketch (or pick it from your library).
+
+MicroPython drivers (MIT licence) are downloaded when needed: `ssd1306.py` from micropython-lib, `sh1106.py` by Robert Hammelrath, and `st7789py.py` by Russ Hughes (240×320, 240×240 and 135×240). There's no MicroPython driver in the app for the ST7735, ILI9341 or GC9A01, so for those it writes the pin constants into `screen.py` and leaves the driver to you.
+
+<p align="center"><img src="docs/screenshots/screen.png" alt="Screen setup window" width="80%"></p>
+
 ## Serial monitor and plotter
 
 The **SERIAL** tab opens after flashing (switch that off in the sidebar) and has an input box for the MicroPython REPL or AT commands. The **PLOT** tab graphs any numbers the board prints, up to 8 series:
@@ -389,6 +418,7 @@ ota.py        flashing over Wi-Fi: mDNS discovery, ArduinoOTA, web updaters
 usbdrivers.py Windows: spots ESP USB chips that are plugged in but have no driver
 flashview.py  "what's on this board": one esptool connection, NVS decoder, LittleFS / SPIFFS file listing
 espnowkeys.py ESP-NOW link settings: finds channel / tag / PMK / LMK in Python and C code, checks and rewrites them
+screens.py    screen setup: screens and pin headers, per-chip pin data and suggestions, finds and rewrites screen pins in code
 catalog.json  firmware + library database
 ui/           the interface (HTML/CSS/JS)
 examples/     bundled Arduino sketches and MicroPython projects
@@ -441,6 +471,7 @@ The Windows `.exe` is portable: `library/`, `downloads/` and `tools/` are create
 | PlatformIO build | ⚠️ not confirmed: the project is set up and PlatformIO installs, but the test machine's toolchain download kept stalling | not yet | not yet |
 | Board viewer: partitions, programs, NVS settings, LittleFS / SPIFFS files | ✅ real ESP32 (MicroPython, then a blank board) and real images (ESP-AT backup, LittleFS sketch, MicroPython filesystem) | not yet | not yet |
 | ESP-NOW key scanning, re-keying and pairing two boards | ✅ against real project code and simulated boards | not yet | not yet |
+| Screen setup: pin suggestions, reading and rewriting screen code, generated screen code | ✅ every chip and screen combination checked; rewritten and generated sketches compile; no real screen tried yet | not yet | not yet |
 | Install from link, Improv Wi-Fi setup, Wi-Fi flashing, multi-board | ✅ against simulated boards and real links | not yet | not yet |
 | Espruino, Lua and CircuitPython (drive) uploads | ✅ against simulated boards | not yet | not yet |
 

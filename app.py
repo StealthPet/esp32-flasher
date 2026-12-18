@@ -116,6 +116,27 @@ class Api:
     def espnow_lines(self, item_id):
         return self._c.espnow_lines(item_id)
 
+    def screen_catalog(self):
+        return self._c.screen_catalog()
+
+    def screen_pins(self, chip, setup):
+        return self._c.screen_pins(chip, setup)
+
+    def screen_check(self, chip, setup):
+        return self._c.screen_check(chip, setup)
+
+    def screen_plan(self, item_id, setup, chip):
+        return self._c.screen_plan(item_id, setup, chip)
+
+    def screen_apply(self, item_id, setup, chip):
+        return self._c.screen_apply(item_id, setup, chip)
+
+    def screen_new(self, kind, setup, chip):
+        return self._c.screen_new(kind, setup, chip)
+
+    def screen_from_board(self, port):
+        return self._c.screen_from_board(port)
+
     def board_contents(self, port):
         return self._c.board_contents(port)
 

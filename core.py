@@ -18,6 +18,7 @@ import sys
 import tarfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -1528,6 +1529,10 @@ class Controller:
                    + (" (first build takes a few minutes)" if first else ""), None)
         self.log(f"arduino-cli compile --fqbn {fqbn}", "dim")
         cmd = ["compile", "--fqbn", fqbn, "--build-path", str(work / "build"), "--output-dir", str(out_dir)]
+        flags = " ".join(f for f in m.get("build_flags", []) if re.fullmatch(r"-D\w+(=[\w.]+)?", str(f)))
+        if flags:  # e.g. TFT_eSPI pins from Screen setup
+            cmd += ["--build-property", f"compiler.cpp.extra_flags={flags}",
+                    "--build-property", f"compiler.c.extra_flags={flags}"]
         user_libs = LIB_DIR / importer.ARDUINO_LIB_DIR
         if user_libs.is_dir() and any(user_libs.iterdir()):
             cmd += ["--libraries", str(user_libs)]  # libraries the user uploaded
@@ -2270,6 +2275,226 @@ class Controller:
             self.log(f"🔗 Paired: {' + '.join(done)}. They now share new keys" + (f" on channel {channel}" if channel not in (None, '', 'keep') else "") + ".", "success")
             return f"Paired {len(done)} boards" + (" with the copied keys" if source else " with new keys")
         return self._start_job("Pairing", job)
+
+    # ------------------------------------------------------------------ screen setup
+    SCREEN_KINDS = ("sketch", "micropython")
+
+    def _screen_pkg(self, item_id: str) -> tuple[str, dict]:
+        pid = str(item_id or "").split(":", 1)[-1]
+        pkg = self.catalog.packages.get(pid)
+        if not pkg or pkg["kind"] not in self.SCREEN_KINDS:
+            raise ValueError("Pick an Arduino sketch or a MicroPython project.")
+        return pid, pkg
+
+    @staticmethod
+    def _fetch_small(url: str) -> bytes:
+        """Download a small file (a MicroPython screen driver) into memory."""
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = r.read(2_000_001)
+        if len(data) > 2_000_000:
+            raise ValueError("That download is too big to be a screen driver.")
+        return data
+
+    def screen_catalog(self) -> dict:
+        """Screens, module pin rows, chips, and the projects a screen can be set up in."""
+        import screens
+        out = screens.catalog()
+        projects = []
+        for pid, pkg in self.catalog.packages.items():
+            if pkg["kind"] not in self.SCREEN_KINDS:
+                continue
+            m = pkg["meta"]
+            has_opts = any(screens._role_for_name(o.get("key", "")) for o in m.get("options", []))
+            if not pkg["user"] and not has_opts:
+                continue  # the app's own examples can't be edited
+            projects.append({"id": "pkg:" + pid, "name": m.get("name", pid), "kind": pkg["kind"],
+                             "user": bool(pkg["user"])})
+        out["projects"] = sorted(projects, key=lambda p: (not p["user"], p["name"].lower()))
+        out["saved"] = self.settings.get("screens", {})
+        return out
+
+    def screen_pins(self, chip: str, setup: dict) -> dict:
+        """The signals this screen needs, a pin menu for each, suggested pins and a check of the chosen ones."""
+        import screens
+        if chip not in screens.CHIPS:
+            return {"ok": False, "error": f"Screen setup doesn't know the {CHIP_LABELS.get(chip, chip)} yet."}
+        try:
+            screen, size, header = screens._setup(setup or {})
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        roles = screens.header_roles(header)
+        return {"ok": True, "roles": roles, "suggested": screens.suggest(chip, setup),
+                "menus": {r["role"]: screens.pin_menu(chip, r["role"]) for r in roles},
+                "check": screens.check(chip, setup)}
+
+    def screen_check(self, chip: str, setup: dict) -> dict:
+        import screens
+        try:
+            return {"ok": True, **screens.check(chip, setup or {})}
+        except (ValueError, KeyError, TypeError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def _screen_plan(self, item_id: str, setup: dict, chip: str):
+        import screens
+        pid, pkg = self._screen_pkg(item_id)
+        chk = screens.check(chip, setup)
+        if not chk["ok"]:
+            raise ValueError("Fix the pins marked in red first.")
+        plan = screens.plan(Path(pkg["dir"]), pkg["kind"], setup, chip, options=pkg["meta"].get("options", []))
+        if plan["mode"] != "options" and not pkg["user"]:
+            raise ValueError("This is one of the app's own examples, so its code can't be changed. "
+                             "Make a screen test project instead, or upload your own copy.")
+        return pid, pkg, plan
+
+    @staticmethod
+    def _plan_view(folder: Path, plan: dict) -> dict:
+        """The plan as the UI shows it: one before / after per changed line."""
+        lines: dict[tuple, dict] = {}
+        texts: dict[str, str] = {}
+        for c in plan.get("changes", []):
+            key = (c["file"], c["line"])
+            if c["start"] == c["end"] and not c["old"]:  # a new line
+                lines[(c["file"], c["line"], "add")] = {"file": c["file"], "line": c["line"], "before": "",
+                                                       "after": c["new"].strip()}
+                continue
+            text = texts.setdefault(c["file"], (folder / c["file"]).read_text("utf-8"))
+            ls = text.rfind("\n", 0, c["start"]) + 1
+            le = text.find("\n", c["start"])
+            le = le if le >= 0 else len(text)
+            row = lines.setdefault(key, {"file": c["file"], "line": c["line"], "before": text[ls:le].strip(),
+                                         "_edits": [], "_ls": ls, "_text": text[ls:le]})
+            row["_edits"].append((c["start"] - ls, c["end"] - ls, c["new"]))
+        out = []
+        for row in sorted(lines.values(), key=lambda r: (r["file"], r["line"])):
+            if "_edits" in row:
+                t = row["_text"]
+                for a, b, new in sorted(row["_edits"], reverse=True):
+                    t = t[:a] + new + t[b:]
+                row = {"file": row["file"], "line": row["line"], "before": row["before"], "after": t.strip()}
+            out.append(row)
+        return {"mode": plan["mode"], "lines": out, "adds": plan.get("adds", []), "notes": plan.get("notes", []),
+                "libs": plan.get("libs", []), "missing": plan.get("missing", []),
+                "options": {k: {"label": v["label"], "value": v["value"]} for k, v in plan.get("options", {}).items()},
+                "build_flags": plan.get("build_flags", [])}
+
+    def screen_plan(self, item_id: str, setup: dict, chip: str) -> dict:
+        """What Screen setup would change in a project (nothing is changed yet)."""
+        try:
+            pid, pkg, plan = self._screen_plan(item_id, setup, chip)
+            if not plan.get("ok", True):
+                return {"ok": False, "error": " ".join(plan.get("notes", [])) or "Can't set up this screen here."}
+            return {"ok": True, **self._plan_view(Path(pkg["dir"]), plan)}
+        except (ValueError, OSError, KeyError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def screen_apply(self, item_id: str, setup: dict, chip: str) -> dict:
+        """Write the screen's pins (and, if there's no screen code yet, the code) into a project."""
+        import screens
+        try:
+            pid, pkg, plan = self._screen_plan(item_id, setup, chip)
+            name = pkg["meta"].get("name", pid)
+            screen, size, header = screens._setup(setup)
+            if plan["mode"] == "options":
+                vals = self.settings.setdefault("sketch_options", {}).setdefault(pid, {})
+                for key, o in plan["options"].items():
+                    vals[key] = f"0x{o['value']:02X}" if o["role"] == "addr" else o["value"]
+                done = [f"{k} = {vals[k]}" for k in plan["options"]]
+            else:
+                if not plan.get("ok", True):
+                    raise ValueError(" ".join(plan.get("notes", [])))
+                res = screens.apply(Path(pkg["dir"]), pkg["kind"], setup, chip, fetch=self._fetch_small,
+                                    entry=pkg["meta"].get("entry"))
+                done = res.get("done", [])
+            self.settings.setdefault("screens", {})[pid] = {k: setup.get(k) for k in ("screen", "size", "header", "pins", "addr")}
+            save_settings(self.settings)
+        except (ValueError, OSError, KeyError, urllib.error.URLError) as e:
+            return {"ok": False, "error": str(e)}
+        self.log(f"🖥️ {screen['name']} {size['label']} set up in {name}: " + ("; ".join(done) or "nothing needed changing"),
+                 "success")
+        for n in plan.get("notes", []):
+            self.log("   " + n, "warn")
+        self.catalog.reload()
+        self.events.emit("catalog_changed", items=self.catalog.items())
+        return {"ok": True, "mode": plan["mode"], "done": done, "item_id": "pkg:" + pid,
+                "sketch_options": self.settings.get("sketch_options", {}).get(pid)}
+
+    def screen_new(self, kind: str, setup: dict, chip: str) -> dict:
+        """A new test project for the screen, in the library."""
+        import screens
+        if kind not in self.SCREEN_KINDS:
+            return {"ok": False, "error": "Pick Arduino or MicroPython."}
+        try:
+            if not screens.check(chip, setup)["ok"]:
+                raise ValueError("Fix the pins marked in red first.")
+            screen, size, header = screens._setup(setup)
+            sub = importer.SKETCH_DIR if kind == "sketch" else importer.MICROPYTHON_DIR
+            dest = importer._unique_dir(LIB_DIR / sub, importer.slugify(f"screen-test-{screen['id']}"),
+                                        set(self.catalog.packages))
+            screens.new_project(dest, kind, setup, chip, fetch=self._fetch_small)
+        except (ValueError, OSError, urllib.error.URLError) as e:
+            return {"ok": False, "error": str(e)}
+        self.settings.setdefault("screens", {})[dest.name] = {k: setup.get(k) for k in ("screen", "size", "header", "pins", "addr")}
+        save_settings(self.settings)
+        self.catalog.reload()
+        self.events.emit("catalog_changed", items=self.catalog.items())
+        self.log(f"🖥️ Made a screen test project for the {screen['name']}: library/{sub}/{dest.name}", "success")
+        return {"ok": True, "item_id": "pkg:" + dest.name}
+
+    def screen_from_board(self, port: str) -> dict:
+        """Copy the scripts off a board running MicroPython into a new library project."""
+        def job():
+            import flashview
+            dev = self._prepare_read(port)
+            self.log(f"━━━ Reading the scripts on the {dev['chip_label']} on {port} ━━━", "accent")
+            self.stage("read", "Connecting...", None)
+            try:
+                with flashview.BoardReader(port, int(self.settings.get("baud", 460800)), self._cancel) as r:
+                    info = flashview.scan(r, dev["chip"], self._flash_bytes(dev.get("flash")),
+                                          lambda t: self.stage("read", t, None))
+                    fs = [p for p in info["partitions"] if p["group"] == "fs" and p.get("format") in ("littlefs", "spiffs")]
+                    if not fs:
+                        raise JobError("There are no files on this board to read.",
+                                       "Scripts live on boards running MicroPython. An Arduino program is compiled "
+                                       "before it's flashed, so its code isn't on the board: pick the sketch from "
+                                       "your library instead.")
+                    part = fs[0]
+                    t0 = time.time()
+
+                    def prog(done, total):
+                        left = (total - done) * (time.time() - t0) / max(done, 1)
+                        self.stage("read", f"Reading files · {done // 1024} / {total // 1024} KB"
+                                   + (f" · about {left:.0f} s left" if done > 65536 else ""), done * 100 / total)
+                    data = r.read(part["offset"], part["size"], prog)
+            except InterruptedError:
+                raise JobCancelled()
+            work = APP_DIR / "cache" / "board-files" / f"{dev['chip']}-scripts"
+            shutil.rmtree(work, ignore_errors=True)
+            work.mkdir(parents=True)
+            (work / "image.bin").write_bytes(data)
+            src = work / "board-scripts"
+            files = flashview.unpack_fs(work / "image.bin", part["format"], part["size"], src)
+            if not any(f["path"].endswith(".py") for f in files):
+                raise JobError("The board has files, but no Python scripts.")
+            with self._upload_lock:
+                results = importer.Sorter(LIB_DIR, set(self.catalog.packages)).add_paths([str(src)])
+                made = next((r for r in results if r["status"] != "skipped" and r.get("id")), None)
+                if not made:
+                    raise JobError("Couldn't add the board's scripts to the library.")
+                pid = str(made["id"]).split(":")[-1]
+                meta_file = LIB_DIR / importer.MICROPYTHON_DIR / pid / "package.json"
+                if meta_file.exists():
+                    meta = json.loads(meta_file.read_text("utf-8"))
+                    meta["name"] = f"Scripts from the {dev['chip_label']} ({time.strftime('%d %b %H:%M')})"
+                    meta_file.write_text(json.dumps(meta, indent=2, ensure_ascii=False), "utf-8")
+                self.catalog.reload()
+            self.events.emit("catalog_changed", items=self.catalog.items())
+            self.events.emit("screen_project", item_id="pkg:" + pid)
+            n = sum(1 for f in files if f["path"].endswith(".py"))
+            self.log(f"✔ Copied {len(files)} file{'s' if len(files) != 1 else ''} ({n} Python) off the board "
+                     f"into library/{importer.MICROPYTHON_DIR}/{pid}", "success")
+            return f"{n} script{'s' if n != 1 else ''} copied off the board"
+        return self._start_job("Board scripts", job)
 
     def espnow_lines(self, item_id: str) -> dict:
         """The exact lines holding a project's link settings, to copy back into the original source."""

@@ -130,6 +130,7 @@
           <div class="pad-extra">
             <label class="switch small" id="optAllWrap" hidden><input type="checkbox" id="optAll"><span></span><i id="optAllText">Flash every connected board</i></label>
             <button class="link-btn" id="otaBtn" type="button" title="Send it to a board on your network instead of over USB">📡 Flash over Wi-Fi…</button>
+            <button class="link-btn" id="scrBtn" type="button" title="Tell the app which screen you've wired up; it puts the pins and code into your project">🖥️ Screen setup…</button>
           </div>
         </div>
         <div class="meter-wrap">
@@ -181,6 +182,9 @@
       <div class="tool-item" style="--c:var(--lime)"><span>🔍</span>
         <div><b>See what's on this board</b><small>Programs, partitions, saved settings and files. Only reads; nothing is changed.</small></div>
         <button class="solid-btn" id="tView">Look</button></div>
+      <div class="tool-item" style="--c:var(--cyan)"><span>🖥️</span>
+        <div><b>Set up a screen</b><small>Pick your OLED or TFT, match its pins to the board (with suggestions for this chip), and the app writes the pins and start-up code into your project.</small></div>
+        <button class="ghost-btn slim" id="tScreen">Screen setup</button></div>
       <div class="tool-item" style="--c:var(--cyan)"><span>💾</span>
         <div><b>Back up this board</b><small id="backupNote">Saves everything on the board's flash into My Uploads. Flash it later to put the board back exactly as it was.</small></div>
         <button class="solid-btn" id="tBackup">Back up</button></div>
@@ -235,6 +239,37 @@
     <div class="modal-actions">
       <button type="button" class="ghost-btn slim" id="keysClose">Close</button>
       <button type="button" class="solid-btn" id="pairGo">🔗 Pair and flash</button>
+    </div>
+  </div>
+</div>
+
+<!-- screen setup modal -->
+<div class="modal" id="scrModal" hidden>
+  <div class="modal-card panel scr-card">
+    <h2>Screen setup <span id="scrChip"></span></h2>
+    <p class="wifi-note">Tell the app which screen you have and how it's wired. It suggests pins that suit your board and warns about risky ones, then writes the pins into your project, adding the code that starts the screen if there isn't any yet.</p>
+    <div class="scr-grid">
+      <label>Screen<select id="scrType"></select></label>
+      <label>Size<select id="scrSize"></select></label>
+      <label>Pins on the screen<select id="scrHeader"></select></label>
+      <label id="scrAddrWrap">I2C address<select id="scrAddr"><option>0x3C</option><option>0x3D</option></select></label>
+      <label id="scrChipWrap" hidden>Board<select id="scrChipSel"></select></label>
+    </div>
+    <div class="scr-note" id="scrNote"></div>
+    <div class="scr-wiring">
+      <div class="scr-head"><b>Wiring</b><small>Screen pin → board pin. ★ suggested · ⚠ risky. The order on your screen may differ; go by the names.</small>
+        <button type="button" class="link-btn" id="scrSuggest">★ Suggest pins</button></div>
+      <div class="scr-rows" id="scrRows"></div>
+    </div>
+    <div class="scr-proj">
+      <label>Put it in<select id="scrProject"></select></label>
+      <button type="button" class="ghost-btn slim" id="scrFromBoard" title="Copies the scripts off a board running MicroPython into your library">📥 Read scripts off the board</button>
+    </div>
+    <div class="scr-plan" id="scrPlan"></div>
+    <div class="wifi-status" id="scrStatus"></div>
+    <div class="modal-actions">
+      <button type="button" class="ghost-btn slim" id="scrClose">Close</button>
+      <button type="button" class="solid-btn" id="scrGo">✍️ Write into project</button>
     </div>
   </div>
 </div>

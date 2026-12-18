@@ -105,6 +105,7 @@ function handle(e) {
     }
     case "serial": serialWrite(e.text); break;
     case "catalog_changed": refreshItems(); break;
+    case "screen_project": scrProjectReady(e.item_id); break;
     case "improv_offer": S.wifiAfterJob = e.port; openWifi(e.port, e.name, false); break;
     case "improv": onImprov(e); break;
     case "ota_devices": renderOtaList(e.devices || []); break;
@@ -144,6 +145,12 @@ function onJob(e) {
     st.className = "wifi-status " + (e.stage === "error" ? "err" : e.stage === "done" ? "ok" : "busy");
     $("#pairGo").textContent = end ? "🔗 Pair and flash" : "Cancel";
     if (e.stage === "done") setTimeout(() => { $("#keysModal").hidden = true; }, 1500);
+  }
+  if (e.job === "Board scripts") {
+    const end = ["done", "error", "cancelled"].includes(e.stage);
+    scrStatus(e.stage === "error" ? "⚠ " + e.text + (e.hint ? " " + e.hint : "") : e.stage === "cancelled" ? "Cancelled." : e.stage === "done" ? "✓ " + e.text
+      : (e.text || "Reading…") + (e.progress > 0 && e.progress < 100 ? ` ${Math.round(e.progress)}%` : ""), e.stage === "error" ? "err" : e.stage === "done" ? "ok" : "busy");
+    $("#scrFromBoard").textContent = end ? "📥 Read scripts off the board" : "Cancel";
   }
   if (e.job === "Board contents" || e.job === "Board files") {
     const st = $("#viewStatus");
@@ -1015,6 +1022,22 @@ function bindUI() {
   $("#tWifi").addEventListener("click", () => { closeTools(); const d = currentDevice(); openWifi(S.port, d && d.current && d.current.label); });
   $("#wifiSkip").addEventListener("click", closeWifi);
   $("#otaBtn").addEventListener("click", openOta);
+  $("#scrBtn").addEventListener("click", openScreen);
+  $("#tScreen").addEventListener("click", () => { $("#toolsModal").hidden = true; openScreen(); });
+  $("#scrClose").addEventListener("click", () => { $("#scrModal").hidden = true; });
+  $("#scrType").addEventListener("change", () => { scrFillScreen(false); scrPins(true); });
+  $("#scrSize").addEventListener("change", () => scrCheck());
+  $("#scrHeader").addEventListener("change", () => scrPins(false));
+  $("#scrAddr").addEventListener("change", () => scrCheck());
+  $("#scrChipSel").addEventListener("change", e => { S.scr.chip = e.target.value; scrPins(true); });
+  $("#scrSuggest").addEventListener("click", () => scrPins(true));
+  $("#scrProject").addEventListener("change", () => {
+    const id = $("#scrProject").value, saved = id && S.scr.cat.saved[id.split(":")[1]];
+    if (saved) { S.scr.setup = JSON.parse(JSON.stringify(saved)); $("#scrType").value = saved.screen; scrFillScreen(true); scrPins(false); }
+    else scrPlan();
+  });
+  $("#scrGo").addEventListener("click", scrGo);
+  $("#scrFromBoard").addEventListener("click", scrFromBoard);
   $("#plotPause").addEventListener("click", e => { PLOT.paused = !PLOT.paused; e.currentTarget.textContent = PLOT.paused ? "▶ Resume" : "⏸ Pause"; });
   $("#plotClear").addEventListener("click", () => { PLOT.series.clear(); PLOT.n = 0; drawPlot(); $("#plotLegend").innerHTML = ""; });
   window.addEventListener("resize", () => { if (S.term === "plot") requestAnimationFrame(drawPlot); });
@@ -1082,7 +1105,8 @@ function bindUI() {
   bindDragDrop();
   document.addEventListener("keydown", e => {
     if (e.key === "Escape") {
-      if (!$("#otaModal").hidden) closeOta();
+      if (!$("#scrModal").hidden) $("#scrModal").hidden = true;
+      else if (!$("#otaModal").hidden) closeOta();
       else if (!$("#wifiModal").hidden) closeWifi();
       else if (!$("#toolsModal").hidden) closeTools();
       else if (!$("#uploadModal").hidden) closeUpload();
@@ -1193,6 +1217,50 @@ function makeDemoApi() {
       return { ok: true };
     },
     async open_board_files() { return { ok: true }; },
+    async screen_catalog() {
+      const d = await demoScreens();
+      return { ...d.catalog, saved: {}, projects: [{ id: "pkg:weather-station", name: "Weather Station", kind: "sketch", user: true },
+        { id: "pkg:receiver-board", name: "Receiver Board", kind: "micropython", user: true },
+        { id: "pkg:oled-hello", name: "OLED Hello", kind: "sketch", user: false }] };
+    },
+    async screen_pins(chip, st) {
+      const d = await demoScreens(), roles = d.roles[st.header];
+      return { ok: true, roles, suggested: d.suggested[`${st.screen}/${st.header}`] || {}, menus: Object.fromEntries(roles.map(r => [r.role, d.menu])) };
+    },
+    async screen_check(chip, st) {
+      const d = await demoScreens(), pins = {}, seen = {};
+      for (const r of d.roles[st.header]) {
+        const g = (st.pins || {})[r.role], list = [];
+        if (g == null || g < 0) { if (!r.optional) list.push({ level: "error", text: "pick a pin" }); }
+        else {
+          const m = d.menu.find(x => x.gpio === g);
+          if (m && m.note) list.push({ level: m.level, text: m.note });
+          if (seen[g]) list.unshift({ level: "error", text: `GPIO${g} is already the ${seen[g]} pin` });
+          seen[g] = r.role;
+        }
+        pins[r.role] = list;
+      }
+      return { ok: true, pins };
+    },
+    async screen_plan(id, st) {
+      const p = st.pins || {};
+      if (id === "pkg:oled-hello") return { ok: true, mode: "options", lines: [], adds: [], notes: [], libs: ["Adafruit SSD1306"], options: { SDA_PIN: { label: "SDA pin", value: p.sda }, SCL_PIN: { label: "SCL pin", value: p.scl } } };
+      const size = (st.size || "240x320").split("x");
+      return { ok: true, mode: "rewrite", libs: ["Adafruit ST7789"], adds: [], notes: [], lines: [
+        { file: "weather-station.ino", line: 12, before: "#define TFT_CS    5", after: `#define TFT_CS    ${p.cs}` },
+        { file: "weather-station.ino", line: 13, before: "#define TFT_DC    2", after: `#define TFT_DC    ${p.dc}` },
+        { file: "weather-station.ino", line: 14, before: "#define TFT_RST   4", after: `#define TFT_RST   ${p.rst}` },
+        { file: "weather-station.ino", line: 31, before: "", after: `SPI.begin(${p.sck}, -1, ${p.mosi}, ${p.cs});  // screen pins, added by ESP32 Flasher` },
+        { file: "weather-station.ino", line: 31, before: "", after: `pinMode(${p.bl}, OUTPUT); digitalWrite(${p.bl}, HIGH);  // screen backlight on, added by ESP32 Flasher` },
+        { file: "weather-station.ino", line: 33, before: "tft.init(240, 240);", after: `tft.init(${size[0]}, ${size[1]});` }] };
+    },
+    async screen_apply(id) { return { ok: true, mode: "rewrite", done: [], item_id: id }; },
+    async screen_new() { return { ok: true, item_id: "pkg:blink" }; },
+    async screen_from_board() {
+      [30, 70].forEach((pc, i) => setTimeout(() => push({ type: "job", job: "Board scripts", stage: "read", text: `Reading files · ${pc * 20} / 2048 KB`, progress: pc }), 300 * (i + 1)));
+      setTimeout(() => push({ type: "job", job: "Board scripts", stage: "done", text: "3 scripts copied off the board", progress: 100 }), 1000);
+      return { ok: true };
+    },
     async espnow_lines() { return { ok: true, lines: [{ file: "settings.py", line: 70, text: "WIFI_CHANNEL = 6" }, { file: "settings.py", line: 71, text: 'PROJECT_TAG = b"R433"' }, { file: "settings.py", line: 72, text: 'PROJECT_PMK = b"\\x..demo.."' }] }; },
     async espnow_pair(pairs) {
       const steps = [["connect", "Checking board 1 of 2...", null], ["connect", "Checking board 2 of 2...", null], ["flash", "Board 1 · copying files", 40], ["flash", "Board 2 · copying files", 80]];
@@ -1304,6 +1372,9 @@ function runScene(name) {
     tab("python"); select("pkg:receiver-board"); openKeys(selectedItem());
   } else if (name === "ota") {
     select("pkg:blink"); openOta();
+  } else if (name === "screen") {
+    S.scr = { setup: { screen: "st7789", size: "240x320", header: "spi8" }, project: "pkg:weather-station" };
+    setTimeout(() => openScreen(), 200);
   } else if (name === "plot") {
     setTerm("plot");
     let i = 0;
@@ -1314,4 +1385,200 @@ function runScene(name) {
     [["━━━ Weather Station → COM7 ━━━", "accent"], ["✔ Flashed and verified ✓", "success"], ["Serial monitor open at 115200 baud", "info"]]
       .forEach(([t, l]) => handle({ type: "log", text: t, level: l }));
   }
+}
+
+/* ------------------------------------------------------------------ screen setup */
+const WIRE = { vcc: "#ff4d4d", gnd: "#8a8a9a", sda: "#4da3ff", scl: "#ffd93d", sck: "#ffd93d", mosi: "#4da3ff", miso: "#b48cff",
+  cs: "#ff9f43", dc: "#7bed9f", rst: "#f1f2f6", bl: "#ff6bcb", t_cs: "#3ae0e0", t_irq: "#3ae0e0", t_clk: "#ffd93d", t_din: "#4da3ff", t_do: "#b48cff" };
+const SCR_NEW = { "new:sketch": "sketch", "new:micropython": "micropython" };
+
+async function openScreen() {
+  const cat = await API.screen_catalog();
+  S.scr = Object.assign(S.scr || {}, { cat });
+  const dev = currentDevice();
+  const chips = Object.keys(cat.chips);
+  S.scr.chip = dev && cat.chips[dev.chip] ? dev.chip : (chips.includes(S.scr.chip) ? S.scr.chip : "esp32");
+  $("#scrChip").textContent = dev ? `${dev.chip_label} on ${portName(S.port)}` : "no board plugged in";
+  $("#scrChipWrap").hidden = !!(dev && cat.chips[dev.chip]);
+  const cs = $("#scrChipSel"); cs.innerHTML = "";
+  chips.forEach(c => cs.append(h("option", { value: c, selected: c === S.scr.chip }, S.chips[c] || c)));
+  // projects
+  const sel = $("#scrProject"); sel.innerHTML = "";
+  sel.append(h("option", { value: "" }, "— choose a project —"));
+  const mine = cat.projects.filter(p => p.user), ex = cat.projects.filter(p => !p.user);
+  if (mine.length) sel.append(h("optgroup", { label: "Your projects" }, ...mine.map(p => h("option", { value: p.id }, `${p.kind === "sketch" ? "🧪" : "🐍"} ${p.name}`))));
+  if (ex.length) sel.append(h("optgroup", { label: "Examples with pin settings" }, ...ex.map(p => h("option", { value: p.id }, `${p.kind === "sketch" ? "🧪" : "🐍"} ${p.name}`))));
+  sel.append(h("optgroup", { label: "Start fresh" },
+    h("option", { value: "new:sketch" }, "✨ New Arduino screen test"),
+    h("option", { value: "new:micropython" }, "✨ New MicroPython screen test")));
+  const it = selectedItem();
+  const pick = it && cat.projects.some(p => p.id === it.id) ? it.id : (S.scr.project && [...sel.options].some(o => o.value === S.scr.project) ? S.scr.project : "");
+  sel.value = pick;
+  const saved = pick ? cat.saved[pick.split(":")[1]] : null;
+  S.scr.setup = saved ? JSON.parse(JSON.stringify(saved)) : (S.scr.setup || { screen: "ssd1306" });
+  const ts = $("#scrType"); ts.innerHTML = "";
+  cat.screens.forEach(s => ts.append(h("option", { value: s.id }, s.name)));
+  ts.value = S.scr.setup.screen || "ssd1306";
+  scrFillScreen(true);
+  $("#scrStatus").textContent = ""; $("#scrStatus").className = "wifi-status";
+  $("#scrFromBoard").disabled = !S.port || !!S.busy;
+  $("#scrModal").hidden = false;
+  await scrPins(!saved && !(S.scr.setup.pins && Object.keys(S.scr.setup.pins).length));
+}
+let demoScreensData = null;
+async function demoScreens() {
+  if (!demoScreensData) demoScreensData = await fetch("demo-screens.json").then(r => r.json());
+  return demoScreensData;
+}
+function scrScreen() { return S.scr.cat.screens.find(s => s.id === $("#scrType").value) || S.scr.cat.screens[0]; }
+function scrFillScreen(keep) {
+  const sc = scrScreen(), st = S.scr.setup;
+  const sz = $("#scrSize"); sz.innerHTML = "";
+  sc.sizes.forEach(s => sz.append(h("option", { value: s.id }, s.label)));
+  if (keep && sc.sizes.some(s => s.id === st.size)) sz.value = st.size;
+  const hd = $("#scrHeader"); hd.innerHTML = "";
+  sc.headers.forEach(k => hd.append(h("option", { value: k }, S.scr.cat.headers[k].label)));
+  if (keep && sc.headers.includes(st.header)) hd.value = st.header;
+  $("#scrAddr").value = st.addr || "0x3C";
+  $("#scrNote").textContent = sc.note || "";
+  scrRead();
+}
+function scrRead() {
+  const st = S.scr.setup;
+  st.screen = $("#scrType").value; st.size = $("#scrSize").value; st.header = $("#scrHeader").value;
+  const bus = S.scr.cat.headers[st.header].bus;
+  $("#scrAddrWrap").hidden = bus !== "i2c";
+  if (bus === "i2c") st.addr = $("#scrAddr").value; else delete st.addr;
+  return st;
+}
+async function scrPins(fresh) {
+  const st = scrRead();
+  const r = await API.screen_pins(S.scr.chip, st);
+  if (!r || !r.ok) { $("#scrRows").innerHTML = ""; scrStatus((r && r.error) || "Can't set up pins for this board.", "err"); return; }
+  S.scr.roles = r.roles; S.scr.menus = r.menus; S.scr.suggested = r.suggested;
+  const have = st.pins || {};
+  const roles = r.roles.map(x => x.role);
+  st.pins = fresh ? { ...r.suggested } : Object.fromEntries(roles.map(k => [k, k in have ? have[k] : r.suggested[k] ?? -1]));
+  renderScrRows();
+  await scrCheck();
+}
+function renderScrRows() {
+  const st = S.scr.setup, hdr = S.scr.cat.headers[st.header], roles = S.scr.cat.roles;
+  const box = $("#scrRows"); box.innerHTML = "";
+  const byRole = Object.fromEntries(S.scr.roles.map(r => [r.role, r]));
+  hdr.pins.forEach(p => {
+    const role = roles[p.role], color = WIRE[p.role] || "#888";
+    let ctl;
+    if (role.power) ctl = h("span", { class: "fixed" }, p.role === "gnd" ? "GND" : "3V3  (5V only if the screen says so)");
+    else if (role.same) {
+      const g = st.pins[role.same];
+      ctl = h("span", { class: "fixed" }, `same wire as ${roles[role.same].title.toLowerCase()}${g >= 0 ? ` (GPIO${g})` : ""}`);
+    } else {
+      const menu = S.scr.menus[p.role] || [];
+      const sel = h("select", { "data-role": p.role, onchange: e => { st.pins[p.role] = Number(e.target.value); renderScrRows(); scrCheck(); } });
+      if (byRole[p.role] && byRole[p.role].optional) sel.append(h("option", { value: -1 }, "— " + byRole[p.role].optional + " —"));
+      else if (!(st.pins[p.role] >= 0)) sel.append(h("option", { value: -1 }, "— pick a pin —"));
+      menu.forEach(m => {
+        const star = S.scr.suggested[p.role] === m.gpio ? " ★" : "";
+        const mark = m.level === "error" ? " ✕" : m.level === "warn" ? " ⚠" : "";
+        sel.append(h("option", { value: m.gpio, disabled: m.level === "error" && st.pins[p.role] !== m.gpio, title: m.note }, m.name + star + mark));
+      });
+      sel.value = String(st.pins[p.role] ?? -1);
+      ctl = sel;
+    }
+    box.append(h("div", { class: "scr-row", "data-role": p.role, style: `--w:${color}` },
+      h("span", { class: "wire" }), h("span", { class: "lbl" }, p.label, h("small", {}, role.title)), h("span", { class: "arrow" }, "→"), ctl,
+      h("div", { class: "msg" })));
+  });
+}
+let scrPlanTimer = null;
+async function scrCheck() {
+  const st = scrRead();
+  const r = await API.screen_check(S.scr.chip, st);
+  S.scr.ok = !!(r && r.ok && r.pins && Object.values(r.pins).every(list => list.every(p => p.level !== "error")));
+  $$("#scrRows .scr-row").forEach(row => {
+    const probs = (r && r.pins && r.pins[row.dataset.role]) || [];
+    const worst = probs.find(p => p.level === "error") || probs.find(p => p.level === "warn") || probs[0];
+    row.classList.remove("error", "warn");
+    if (worst && worst.level !== "info") row.classList.add(worst.level);
+    const msg = row.querySelector(".msg");
+    msg.className = "msg " + (worst ? worst.level : "");
+    msg.textContent = worst ? worst.text : "";
+  });
+  clearTimeout(scrPlanTimer); scrPlanTimer = setTimeout(scrPlan, 150);
+}
+function scrStatus(text, kind = "") { const st = $("#scrStatus"); st.textContent = text; st.className = "wifi-status " + kind; }
+async function scrPlan() {
+  const box = $("#scrPlan"), proj = $("#scrProject").value, go = $("#scrGo");
+  S.scr.project = proj; box.innerHTML = ""; scrStatus("");
+  go.textContent = SCR_NEW[proj] ? "✨ Make the test project" : "✍️ Write into project";
+  go.disabled = !proj || !S.scr.ok;
+  if (!S.scr.ok) { if (proj) scrStatus("Fix the pins marked in red first.", "err"); return; }
+  if (!proj) { box.append(h("div", { class: "head" }, "Choose the project the screen is for. A ✨ screen test is a quick way to check the wiring.")); return; }
+  const sc = scrScreen();
+  if (SCR_NEW[proj]) {
+    const ard = SCR_NEW[proj] === "sketch", st = S.scr.setup, spi = S.scr.cat.headers[st.header].bus === "spi";
+    const mpOk = sc.id === "sh1106" || (sc.id === "ssd1306" && (!spi || (st.pins.cs >= 0 && st.pins.rst >= 0)))
+      || (sc.id === "st7789" && ["240x320", "240x240", "135x240"].includes(st.size));
+    if (!ard && !mpOk) {
+      box.append(h("div", { class: "warn" }, `⚠ The app has no MicroPython driver for this ${sc.name} setup, so it can't make a MicroPython test. Pick the Arduino screen test instead.`));
+      go.disabled = true; return;
+    }
+    box.append(h("div", { class: "head" }, `Makes a new ${ard ? "Arduino sketch" : "MicroPython project"} “Screen test (${sc.name})” in your library that starts the screen and shows it's working.`),
+      h("div", { class: "add" }, ard ? "+ screen.h (pins, the screen object and screenBegin())  + a sketch that uses it" : "+ screen.py (pins and get_screen())  + the screen driver  + main.py"));
+    return;
+  }
+  const r = await API.screen_plan(proj, scrRead(), S.scr.chip);
+  if (!r || !r.ok) { scrStatus("⚠ " + ((r && r.error) || "Couldn't read that project."), "err"); go.disabled = true; return; }
+  const head = { options: "This project has settings fields for its pins, so those are filled in (nothing in its code changes):",
+    rewrite: `Found screen code (${(r.libs || []).join(", ")}). These lines change:`,
+    tft_espi: "This sketch uses TFT_eSPI. Its pins are passed to the compiler when the app builds it:",
+    generate: "No screen code yet, so the app adds it:" }[r.mode];
+  box.append(h("div", { class: "head" }, head));
+  Object.entries(r.options || {}).forEach(([k, o]) => box.append(h("div", { class: "add" }, `${o.label || k}: ${k.endsWith("ADDR") ? "0x" + o.value.toString(16).toUpperCase() : o.value}`)));
+  (r.lines || []).forEach(l => box.append(h("div", { class: "chg" }, h("i", {}, `${l.file}:${l.line}`),
+    l.before ? h("del", {}, "− " + l.before) : null, h("ins", {}, "+ " + l.after))));
+  (r.adds || []).forEach(a => box.append(h("div", { class: "add" }, `+ ${a.file}  (${a.what})`)));
+  if (r.mode === "tft_espi") box.append(h("div", { class: "add" }, (r.build_flags || []).filter(f => /TFT_(MOSI|SCLK|CS|DC|RST|BL|MISO)=|TOUCH_CS|DRIVER/.test(f)).join("  ")));
+  if (r.mode === "rewrite" && !(r.lines || []).length) box.append(h("div", { class: "add" }, "✓ The code already matches this wiring."));
+  (r.notes || []).forEach(n => box.append(h("div", { class: "warn" }, "⚠ " + n)));
+  go.disabled = r.mode === "rewrite" && !(r.lines || []).length && !(r.adds || []).length;
+}
+async function scrGo() {
+  const proj = $("#scrProject").value, st = scrRead();
+  if (!proj || !S.scr.ok) return;
+  $("#scrGo").disabled = true;
+  let r;
+  if (SCR_NEW[proj]) r = await API.screen_new(SCR_NEW[proj], st, S.scr.chip);
+  else r = await API.screen_apply(proj, st, S.scr.chip);
+  if (!r || !r.ok) { scrStatus("⚠ " + ((r && r.error) || "Something went wrong."), "err"); $("#scrGo").disabled = false; return; }
+  if (r.sketch_options) (S.settings.sketch_options = S.settings.sketch_options || {})[r.item_id.split(":")[1]] = r.sketch_options;
+  await refreshItems();
+  $("#scrModal").hidden = true;
+  const name = (S.items.find(i => i.id === r.item_id) || {}).name || "the project";
+  if (S.items.some(i => i.id === r.item_id)) { setTab(S.items.find(i => i.id === r.item_id)); select(r.item_id); }
+  toast("🖥️ Screen set up", `${name} is ready for your ${scrScreen().name}. Press FLASH IT to put it on the board.`, "ok", 8000);
+}
+function setTab(it) {
+  if (!it) return;
+  const tab = it.removable ? "custom" : it.source;
+  if (S.tab !== tab) { S.tab = tab; S.filter = "all"; wantAnim(); renderTabs(); renderFilters(); renderCards(); }
+}
+async function scrFromBoard() {
+  if (S.busy === "Board scripts") { API.cancel(); return; }
+  if (!S.port) { scrStatus("Plug in the board first.", "err"); return; }
+  scrStatus("Reading the board…", "busy");
+  const r = await run(API.screen_from_board(S.port));
+  if (r && r.ok === false) scrStatus("⚠ " + r.error, "err");
+}
+async function scrProjectReady(id) {
+  if ($("#scrModal").hidden) return;
+  const cat = await API.screen_catalog(); S.scr.cat = cat;
+  const p = cat.projects.find(x => x.id === id);
+  if (!p) return;
+  const sel = $("#scrProject");
+  let grp = sel.querySelector('optgroup[label="Your projects"]');
+  if (!grp) { grp = h("optgroup", { label: "Your projects" }); sel.insertBefore(grp, sel.children[1] || null); }
+  if (![...sel.options].some(o => o.value === id)) grp.append(h("option", { value: id }, `🐍 ${p.name}`));
+  sel.value = id; scrPlan();
 }
