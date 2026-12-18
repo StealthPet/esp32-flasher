@@ -1240,7 +1240,7 @@ function makeDemoApi() {
         }
         pins[r.role] = list;
       }
-      return { ok: true, pins };
+      return { ok: true, pins, mp_driver: ["ssd1306", "ssd1309", "sh1106", "sh1107", "st7789", "lcd_i2c", "pcd8544"].includes(st.screen) ? "driver.py" : null };
     },
     async screen_plan(id, st) {
       const p = st.pins || {};
@@ -1389,7 +1389,7 @@ function runScene(name) {
 
 /* ------------------------------------------------------------------ screen setup */
 const WIRE = { vcc: "#ff4d4d", gnd: "#8a8a9a", sda: "#4da3ff", scl: "#ffd93d", sck: "#ffd93d", mosi: "#4da3ff", miso: "#b48cff",
-  cs: "#ff9f43", dc: "#7bed9f", rst: "#f1f2f6", bl: "#ff6bcb", t_cs: "#3ae0e0", t_irq: "#3ae0e0", t_clk: "#ffd93d", t_din: "#4da3ff", t_do: "#b48cff" };
+  cs: "#ff9f43", dc: "#7bed9f", rst: "#f1f2f6", bl: "#ff6bcb", t_cs: "#3ae0e0", t_irq: "#3ae0e0", t_clk: "#ffd93d", t_din: "#4da3ff", t_do: "#b48cff", busy: "#a29bfe" };
 const SCR_NEW = { "new:sketch": "sketch", "new:micropython": "micropython" };
 
 async function openScreen() {
@@ -1417,7 +1417,13 @@ async function openScreen() {
   const saved = pick ? cat.saved[pick.split(":")[1]] : null;
   S.scr.setup = saved ? JSON.parse(JSON.stringify(saved)) : (S.scr.setup || { screen: "ssd1306" });
   const ts = $("#scrType"); ts.innerHTML = "";
-  cat.screens.forEach(s => ts.append(h("option", { value: s.id }, s.name)));
+  const groups = { OLED: "OLED", LCD: "LCD", TFT: "Colour TFT" };
+  Object.entries(groups).forEach(([g, label]) => {
+    const list = cat.screens.filter(s => (s.group || "TFT") === g && !s.epaper);
+    if (list.length) ts.append(h("optgroup", { label }, ...list.map(s => h("option", { value: s.id }, s.name))));
+  });
+  const ep = cat.screens.filter(s => s.epaper);
+  if (ep.length) ts.append(h("optgroup", { label: "E-paper" }, ...ep.map(s => h("option", { value: s.id }, s.name))));
   ts.value = S.scr.setup.screen || "ssd1306";
   scrFillScreen(true);
   $("#scrStatus").textContent = ""; $("#scrStatus").className = "wifi-status";
@@ -1439,7 +1445,10 @@ function scrFillScreen(keep) {
   const hd = $("#scrHeader"); hd.innerHTML = "";
   sc.headers.forEach(k => hd.append(h("option", { value: k }, S.scr.cat.headers[k].label)));
   if (keep && sc.headers.includes(st.header)) hd.value = st.header;
-  $("#scrAddr").value = st.addr || "0x3C";
+  const addrs = (sc.addrs || [0x3C, 0x3D]).map(a => "0x" + a.toString(16).toUpperCase());
+  $("#scrAddr").innerHTML = "";
+  addrs.forEach(a => $("#scrAddr").append(h("option", { value: a }, a)));
+  $("#scrAddr").value = keep && addrs.includes(st.addr) ? st.addr : addrs[0];
   $("#scrNote").textContent = sc.note || "";
   scrRead();
 }
@@ -1469,7 +1478,7 @@ function renderScrRows() {
   hdr.pins.forEach(p => {
     const role = roles[p.role], color = WIRE[p.role] || "#888";
     let ctl;
-    if (role.power) ctl = h("span", { class: "fixed" }, p.role === "gnd" ? "GND" : "3V3  (5V only if the screen says so)");
+    if (role.power) ctl = h("span", { class: "fixed" }, p.role === "gnd" ? "GND" : (scrScreen().vcc || "3V3  (5V only if the screen says so)"));
     else if (role.same) {
       const g = st.pins[role.same];
       ctl = h("span", { class: "fixed" }, `same wire as ${roles[role.same].title.toLowerCase()}${g >= 0 ? ` (GPIO${g})` : ""}`);
@@ -1496,6 +1505,7 @@ async function scrCheck() {
   const st = scrRead();
   const r = await API.screen_check(S.scr.chip, st);
   S.scr.ok = !!(r && r.ok && r.pins && Object.values(r.pins).every(list => list.every(p => p.level !== "error")));
+  S.scr.mp = !!(r && r.mp_driver);
   $$("#scrRows .scr-row").forEach(row => {
     const probs = (r && r.pins && r.pins[row.dataset.role]) || [];
     const worst = probs.find(p => p.level === "error") || probs.find(p => p.level === "warn") || probs[0];
@@ -1517,10 +1527,8 @@ async function scrPlan() {
   if (!proj) { box.append(h("div", { class: "head" }, "Choose the project the screen is for. A ✨ screen test is a quick way to check the wiring.")); return; }
   const sc = scrScreen();
   if (SCR_NEW[proj]) {
-    const ard = SCR_NEW[proj] === "sketch", st = S.scr.setup, spi = S.scr.cat.headers[st.header].bus === "spi";
-    const mpOk = sc.id === "sh1106" || (sc.id === "ssd1306" && (!spi || (st.pins.cs >= 0 && st.pins.rst >= 0)))
-      || (sc.id === "st7789" && ["240x320", "240x240", "135x240"].includes(st.size));
-    if (!ard && !mpOk) {
+    const ard = SCR_NEW[proj] === "sketch";
+    if (!ard && !S.scr.mp) {
       box.append(h("div", { class: "warn" }, `⚠ The app has no MicroPython driver for this ${sc.name} setup, so it can't make a MicroPython test. Pick the Arduino screen test instead.`));
       go.disabled = true; return;
     }

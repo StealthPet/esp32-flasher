@@ -64,7 +64,7 @@ Flashing an ESP32 usually means finding the right `.bin` for your exact chip, lo
 | 🖥️ **Serial monitor and plotter** | Opens after flashing so you can watch the board boot, and has an input box for the REPL or AT commands. The **PLOT** tab graphs numbers the board prints (`temp:21.5,hum:40` or plain columns), like Arduino's Serial Plotter. |
 | 🔍 **See what's on a board** | **🔍 What's on it** (in the Board tools row under the port) shows a map of the board's flash: each program with its name, version, build date and how full its slot is, which one is running, the saved settings (passwords and keys hidden), and the files in LittleFS or SPIFFS, which you can preview or copy off. Read-only, over one connection, in a few seconds. |
 | 🔗 **ESP-NOW pairing** | Projects that talk board-to-board over ESP-NOW are scanned for their channel, tag and keys (PMK / LMK). The app shows which projects pair with each other and warns about example or guessable keys. **Pair boards** flashes every plugged-in board with its own project (a transmitter and a receiver, say) after writing the same new random keys into each one, and **Regenerate keys** swaps in new keys with one click. |
-| 🖥️ **Screen setup** | Pick your screen (SSD1306 or SH1106 OLED, ST7735, ST7789, ILI9341 or GC9A01 TFT), its size and how many pins it has, then choose a board pin for each wire. The app suggests pins that suit your chip and warns about ones that clash with flash, USB, boot or strapping. It then writes the pins into your project: it changes the screen pin lines it finds in your code, or adds a small `screen.h` / `screen.py` that starts the screen if the project has none. It can also copy the scripts off a MicroPython board first. |
+| 🖥️ **Screen setup** | Pick your screen (16 types: OLEDs, character and Nokia LCDs, colour TFTs from 0.96" to 4", round TFTs and e-paper), its size and how many pins it has, then choose a board pin for each wire. The app suggests pins that suit your chip and warns about ones that clash with flash, USB, boot or strapping. It then writes the pins into your project: it changes the screen pin lines it finds in your code, or adds a small `screen.h` / `screen.py` that starts the screen if the project has none. It can also copy the scripts off a MicroPython board first. |
 | 🔁 **Many boards at once** | With several boards plugged in, tick *Flash all connected boards* to put the same thing on every one. |
 | 🩺 **Errors explained** | Common failures come with a plain-English fix, such as *"hold the BOOT button"* or *"close Arduino IDE, it's using the port"*. On Windows, a board whose USB chip has no driver is spotted and you get a link to the right driver. |
 
@@ -279,16 +279,37 @@ Keys are secrets: the app never shows them on screen or writes them to its log, 
 
 **🖥️ Screen setup…** (under **FLASH IT**, or in **More…** board tools) sets a project up for the screen you've wired to your board.
 
-1. **Pick the screen:** type, size, and how many pins its header has (4-pin I2C, 6, 7 or 8-pin SPI, or the 14-pin ILI9341 with touch). For a 4-pin OLED you also pick its I2C address.
+1. **Pick the screen:** type, size, and how many pins its header has (4 or 5-pin I2C, 6, 7, 8 or 9-pin SPI, or the 14-pin boards with touch). For I2C screens you also pick the address.
 2. **Wire it:** each screen pin gets a row with its wire colour and a list of the board's pins. ★ marks the suggested pin, ⚠ a risky one. The suggestions use the chip's own I2C / SPI pins where those are safe, and otherwise spare GPIOs. If you choose a pin that's used for flash, doesn't exist, is input-only, or is already taken, the app says why and won't continue. Boot, strapping, USB and serial pins get a warning instead (on a classic ESP32, GPIO12 at boot can stop the board starting, so that one is flagged strongly). If no board is plugged in, you pick the chip.
 3. **Pick the project** and press **✍️ Write into project**. A preview shows each line that will change before anything is written.
+
+Screens it knows:
+
+| Screen | Sizes | Arduino library | MicroPython driver |
+|---|---|---|---|
+| SSD1306 OLED | 0.96" 128×64, 0.91" 128×32 | Adafruit SSD1306 | ✅ `ssd1306.py` |
+| SH1106 OLED | 1.3" 128×64 | Adafruit SH110X | ✅ `sh1106.py` |
+| SSD1309 OLED | 2.42" / 1.54" 128×64 | Adafruit SSD1306 | ✅ `ssd1306.py` |
+| SH1107 OLED | 1.5" 128×128, 64×128 FeatherWing | Adafruit SH110X | ✅ `sh1107.py` |
+| SSD1327 grey OLED | 1.5" 128×128 | Adafruit SSD1327 | pins only |
+| SSD1351 colour OLED | 1.5" 128×128, 1.27" 128×96 | Adafruit SSD1351 | pins only |
+| SSD1331 colour OLED | 0.95" 96×64 | Adafruit SSD1331 | pins only |
+| Character LCD with I2C backpack | 16×2, 20×4 | LiquidCrystal I2C | ✅ `lcd_api.py` + `machine_i2c_lcd.py` |
+| Nokia 5110 LCD (PCD8544) | 84×48 | Adafruit PCD8544 | ✅ `pcd8544_fb.py` (RST must be wired) |
+| ST7735 colour TFT | 1.8" 128×160, 1.44" 128×128, 0.96" 80×160 | Adafruit ST7735 and ST7789 | pins only |
+| ST7789 colour TFT | 1.14", 1.3" / 1.54", 1.47", 1.69", 1.9", 2.0" | Adafruit ST7735 and ST7789 | ✅ `st7789py.py` (240×320, 240×240, 135×240) |
+| ILI9341 colour TFT | 2.2" to 3.2" 240×320, with or without touch | Adafruit ILI9341 (+ XPT2046 touch) | pins only |
+| ILI9488 colour TFT | 3.5" 320×480 | TFT_eSPI | pins only |
+| ST7796 colour TFT | 3.5" / 4.0" 320×480 | TFT_eSPI | pins only |
+| GC9A01 round TFT | 1.28" 240×240 | Adafruit GC9A01A | pins only |
+| E-paper (black and white) | 1.54", 2.13", 2.9" (WeAct and Waveshare V2), 4.2" | GxEPD2 | pins only |
 
 What happens to the project depends on what's in it:
 
 | The project… | What the app does |
 |---|---|
 | has settings fields for its pins (like the bundled **OLED Hello**) | fills in those fields; the code isn't touched |
-| already has screen code: Adafruit SSD1306 / SH110X / ST7735 / ST7789 / ILI9341 / GC9A01A, U8g2, ThingPulse, or MicroPython `ssd1306` / `sh1106` / `st7789` | changes the pin numbers in its `#define`s, constants, `Pin(...)` calls and constructors, and the size where the code sets one. If the sketch never tells `Wire` / `SPI` which pins to use, it adds `Wire.begin(sda, scl)` or `SPI.begin(...)` at the top of `setup()`, and a line that switches the backlight on if there's a BLK pin |
+| already has screen code: the Adafruit libraries above, LiquidCrystal I2C / PCF8574, GxEPD2, U8g2, ThingPulse, or MicroPython `ssd1306` / `sh1106` / `sh1107` / `st7789` / `pcd8544` / `I2cLcd` | changes the pin numbers in its `#define`s, constants, `Pin(...)` calls and constructors, and the size where the code sets one. If the sketch never tells `Wire` / `SPI` which pins to use, it adds `Wire.begin(sda, scl)` or `SPI.begin(...)` at the top of `setup()`, and a line that switches the backlight on if there's a BLK pin |
 | uses TFT_eSPI | passes the pins to the compiler for this sketch only, so TFT_eSPI's shared `User_Setup.h` and your other sketches are left alone |
 | has no screen code yet | adds `screen.h` (Arduino) or `screen.py` plus the driver (MicroPython) and a line in `setup()` / `main.py` that starts the screen, and adds the library it needs to the project so it's installed when you flash |
 
@@ -298,7 +319,13 @@ Only the app's copy in `library/` changes; the files you uploaded from are left 
 
 **Reading the code off a board:** **📥 Read scripts off the board** copies the scripts from a board running MicroPython (or another firmware with a LittleFS / SPIFFS filesystem) into your library as a new project, ready for the screen pins to be added. Arduino programs can't be read back this way, because only the compiled program is on the board, not the sketch. For those, upload the sketch (or pick it from your library).
 
-MicroPython drivers (MIT licence) are downloaded when needed: `ssd1306.py` from micropython-lib, `sh1106.py` by Robert Hammelrath, and `st7789py.py` by Russ Hughes (240×320, 240×240 and 135×240). There's no MicroPython driver in the app for the ST7735, ILI9341 or GC9A01, so for those it writes the pin constants into `screen.py` and leaves the driver to you.
+MicroPython drivers (MIT licence) are downloaded when needed: `ssd1306.py` from micropython-lib, `sh1106.py` by Robert Hammelrath, `sh1107.py` by Peter Lumb, `st7789py.py` by Russ Hughes, `pcd8544_fb.py` by Mike Causer, and `lcd_api.py` / `machine_i2c_lcd.py` by Dave Hylands. For screens marked "pins only" the app writes the pin constants into `screen.py` and leaves the driver to you.
+
+A few screens need extra care, and the window says so when you pick them:
+- **Character LCDs** run on 5V, and their backpack pulls the I2C lines up to 5V. Most ESP32s cope with that in practice; to be safe, remove the backpack's pull-up resistors or use a level shifter. If you see only blocks or nothing, turn the contrast screw on the back.
+- **Nokia 5110:** on most boards the backlight comes on when LIGHT is low, so the generated code drives it low.
+- **ILI9488 and ST7796** are driven with TFT_eSPI. The app passes the pins to the compiler, so TFT_eSPI's shared `User_Setup.h` isn't touched. On many ILI9488 boards the screen's SDO (MISO) pin can't be shared, so with touch, wire only T_DO to the board's MISO pin.
+- **E-paper:** the picture stays when the power is off, and a full refresh takes a couple of seconds. The test sketch updates every 30 seconds instead of twice a second. E-paper panels with the same size can need different drivers: if a 2.9" shows nothing, pick the other 2.9" type.
 
 <p align="center"><img src="docs/screenshots/screen.png" alt="Screen setup window" width="80%"></p>
 
@@ -471,7 +498,7 @@ The Windows `.exe` is portable: `library/`, `downloads/` and `tools/` are create
 | PlatformIO build | ⚠️ not confirmed: the project is set up and PlatformIO installs, but the test machine's toolchain download kept stalling | not yet | not yet |
 | Board viewer: partitions, programs, NVS settings, LittleFS / SPIFFS files | ✅ real ESP32 (MicroPython, then a blank board) and real images (ESP-AT backup, LittleFS sketch, MicroPython filesystem) | not yet | not yet |
 | ESP-NOW key scanning, re-keying and pairing two boards | ✅ against real project code and simulated boards | not yet | not yet |
-| Screen setup: pin suggestions, reading and rewriting screen code, generated screen code | ✅ every chip and screen combination checked; rewritten and generated sketches compile; no real screen tried yet | not yet | not yet |
+| Screen setup: pin suggestions, reading and rewriting screen code, generated screen code | ✅ every chip, screen and header combination checked; rewritten and generated sketches compile; no real screen tried yet | not yet | not yet |
 | Install from link, Improv Wi-Fi setup, Wi-Fi flashing, multi-board | ✅ against simulated boards and real links | not yet | not yet |
 | Espruino, Lua and CircuitPython (drive) uploads | ✅ against simulated boards | not yet | not yet |
 
@@ -482,6 +509,7 @@ Firmware recognition was tested against real images for every chip. The core USB
 Built on [esptool](https://github.com/espressif/esptool), [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html), [arduino-cli](https://github.com/arduino/arduino-cli), the [ESP32 Arduino core](https://github.com/espressif/arduino-esp32) and [pywebview](https://pywebview.flowrl.com/).
 Projects are built with [ESPHome](https://esphome.io) and [PlatformIO](https://platformio.org). Filesystem images use `mklittlefs` from the ESP32 Arduino core.
 Firmware is downloaded from the official [MicroPython](https://micropython.org), [CircuitPython](https://circuitpython.org), [Espruino](https://www.espruino.com), [Tasmota](https://tasmota.github.io), [WLED](https://kno.wled.ge), [ESPHome](https://esphome.io), [OpenMQTTGateway](https://docs.openmqttgateway.com) and [Espressif ESP-AT](https://docs.espressif.com/projects/esp-at/) servers. It isn't bundled here, and each project's own licence applies.
+Screen setup uses the Arduino screen libraries by Adafruit, [GxEPD2](https://github.com/ZinggJM/GxEPD2), [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI) and [LiquidCrystal I2C](https://github.com/marcoschwartz/LiquidCrystal_I2C), installed through arduino-cli. Its MicroPython drivers come from [micropython-lib](https://github.com/micropython/micropython-lib), [robert-hh/SH1106](https://github.com/robert-hh/SH1106), [peter-l5/SH1107](https://github.com/peter-l5/SH1107), [russhughes/st7789py_mpy](https://github.com/russhughes/st7789py_mpy), [mcauser/micropython-pcd8544](https://github.com/mcauser/micropython-pcd8544) and [dhylands/python_lcd](https://github.com/dhylands/python_lcd); they're downloaded when needed, not bundled.
 
 ## Licence
 

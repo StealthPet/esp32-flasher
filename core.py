@@ -1529,7 +1529,14 @@ class Controller:
                    + (" (first build takes a few minutes)" if first else ""), None)
         self.log(f"arduino-cli compile --fqbn {fqbn}", "dim")
         cmd = ["compile", "--fqbn", fqbn, "--build-path", str(work / "build"), "--output-dir", str(out_dir)]
-        flags = " ".join(f for f in m.get("build_flags", []) if re.fullmatch(r"-D\w+(=[\w.]+)?", str(f)))
+        flags = [f for f in m.get("build_flags", []) if re.fullmatch(r"-D\w+(=[\w.]+)?", str(f))]
+        uses_tft_espi = "TFT_eSPI" in m.get("libraries", []) or any(
+            "TFT_eSPI.h" in f.read_text("utf-8", "replace") for f in sketch_dir.rglob("*")
+            if f.suffix.lower() in (".ino", ".h", ".cpp") and f.stat().st_size < 512_000)
+        if uses_tft_espi and not any("VSPI_HOST" in f for f in flags):
+            # TFT_eSPI 2.5 uses SPI host names the ESP32 Arduino core 3+ no longer has
+            flags += ["-DVSPI_HOST=SPI3_HOST", "-DHSPI_HOST=SPI2_HOST"]
+        flags = " ".join(flags)
         if flags:  # e.g. TFT_eSPI pins from Screen setup
             cmd += ["--build-property", f"compiler.cpp.extra_flags={flags}",
                     "--build-property", f"compiler.c.extra_flags={flags}"]
@@ -2331,7 +2338,12 @@ class Controller:
     def screen_check(self, chip: str, setup: dict) -> dict:
         import screens
         try:
-            return {"ok": True, **screens.check(chip, setup or {})}
+            out = {"ok": True, **screens.check(chip, setup or {})}
+            try:
+                out["mp_driver"] = screens.mp_driver_for(setup or {}, chip)
+            except (ValueError, KeyError, TypeError):
+                out["mp_driver"] = None
+            return out
         except (ValueError, KeyError, TypeError) as e:
             return {"ok": False, "error": str(e)}
 
